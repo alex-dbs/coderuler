@@ -184,6 +184,19 @@ Inspection JSON uses `{ events, reports, error?, usage? }`. Inspection JSON Line
 
 Check JSON and JSON Lines serialize raw reports. They do not apply the inspection renderer's text redaction. Treat machine-readable check artifacts as potentially sensitive. Inspection formats are redacted, but still review selected source before sharing output.
 
+## Dashboard
+
+The source repository includes a private dashboard for comparing imported reports. From the repository root, create a report and start the dashboard:
+
+```sh
+coderuler check . --report coderuler-report.json
+docker compose -f dashboard/compose.yaml up --build -d
+```
+
+Open `http://127.0.0.1:3000`, enter a repository name, and import the report. The dashboard keeps data in a Docker volume and has no login. Keep it on a private network.
+
+The home page shows all rules and repositories. Cost cards use the estimated cost in imported reports. The evaluation chart counts checks by import, not by execution time.
+
 ## Exit codes
 
 | Code | Meaning |

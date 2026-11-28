@@ -1,0 +1,54 @@
+.form, .fields, .fileField {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fields[disabled] {
+  pointer-events: none;
+}
+
+.input {
+  font-size: var(--text-base);
+}
+
+.helpButton {
+  display: inline-grid;
+  width: 44px;
+  height: 44px;
+  margin-block: calc((var(--text-lg) * var(--leading-body) - 2.75rem) / 2);
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: help;
+}
+
+.helpButton:hover {
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

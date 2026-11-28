@@ -1,0 +1,22 @@
+{
+  "rules": [
+    {
+      "name": "a-marker",
+      "enabled": true,
+      "skipped": false,
+      "tags": ["quality", "shared", "quality"],
+      "verifications": [
+        { "durationMs": 1, "costUsd": 0, "status": "pass" },
+        { "durationMs": 2, "costUsd": 0.02, "status": "violation" },
+        { "durationMs": 3, "costUsd": 0, "status": "pass" }
+      ]
+    },
+    {
+      "name": "b-disabled",
+      "enabled": false,
+      "skipped": true,
+      "tags": ["configuration"],
+      "verifications": []
+    }
+  ]
+}

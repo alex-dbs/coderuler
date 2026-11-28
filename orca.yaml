@@ -4,3 +4,4 @@ scripts:
     cd "$ORCA_WORKTREE_PATH"
     npm ci
     npm ci --prefix website
+    npm ci --prefix dashboard

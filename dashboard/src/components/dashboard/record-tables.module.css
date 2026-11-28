@@ -1,0 +1,92 @@
+.region, .regionHeader, .scope {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.regionHeader {
+  gap: var(--space-2);
+}
+
+.heading {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  line-height: var(--leading-body);
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.filters > *, .searchOnly, .scope {
+  min-width: 0;
+}
+
+.searchOnly {
+  max-width: 480px;
+}
+
+.searchInput, .scopeControl {
+  font-size: var(--text-base);
+}
+
+.scopeName, .description, .resultCount {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+
+.resultCount {
+  min-height: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.tableScroll {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.recordLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height-md);
+  max-width: 100%;
+  color: var(--foreground);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.reportState {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  max-width: 100%;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

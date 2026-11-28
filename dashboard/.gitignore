@@ -1,0 +1,6 @@
+.next/
+data/
+*.sqlite*
+node_modules/
+.env*
+!.env.example

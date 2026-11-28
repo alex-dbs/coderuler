@@ -1,0 +1,14 @@
+.card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  padding: var(--space-6);
+  background: var(--surface);
+}
+
+@media (max-width: 380px) {
+  .card {
+    padding: var(--space-4);
+  }
+}
