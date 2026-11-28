@@ -178,6 +178,7 @@ export function createProgram(services: CliServices): Command {
     .option('--json', 'print violations as {durationMs, reports} JSON on stdout')
     .option('--jsonl', 'print violation rule records as JSON Lines')
     .option('--output-all', 'include passing and skipped rules and every verification in the output')
+    .option('--report <filepath>', 'write rule and verification statistics to a JSON file')
     .option('--debug', 'stream framework metadata and force concurrency 1')
     .option('--verbose', 'stream the redacted walkthrough at the configured concurrency')
     .option('--diff, --diff-only', 'evaluate changed files and affected groups against a Git base')

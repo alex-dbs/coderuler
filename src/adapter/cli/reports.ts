@@ -5,7 +5,13 @@ import { stripVTControlCharacters, styleText } from 'node:util';
 import { applyEdits, format, visit } from 'jsonc-parser';
 import stringWidth from 'string-width';
 
-import type { LoadedRule, RuleReport, RunEvent } from '../../app/ports.js';
+import type {
+  LoadedRule,
+  RuleEvaluation,
+  RuleReport,
+  RunEvent,
+  VerificationMetrics,
+} from '../../app/ports.js';
 import type { RuleTestResult } from '../../app/rule-tests.js';
 import type { AiUsage, JsonValue, ScopeSubject, Subject } from '../../app/rule.js';
 import { addUsage } from '../../app/usage.js';
@@ -800,6 +806,46 @@ export function renderCheckJsonl(reports: readonly RuleReport[], options: CheckR
     output += `${JSON.stringify({ type: 'rule', ...report })}\n`;
   }
   return output;
+}
+
+export interface CheckStatsRule {
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly tags: readonly string[];
+}
+
+export function renderCheckStats(
+  rules: readonly CheckStatsRule[],
+  reports: readonly RuleReport[],
+  metrics: ReadonlyMap<RuleEvaluation, VerificationMetrics>,
+): string {
+  const reportsByName = new Map(reports.map(report => [report.name, report]));
+  return `${JSON.stringify({
+    rules: rules.map(rule => {
+      const report = reportsByName.get(rule.name);
+      const verifications = report?.evaluations.map(evaluation => {
+        const verificationMetrics = metrics.get(evaluation);
+        if (verificationMetrics === undefined) {
+          throw new Error(`Missing verification metrics for rule "${rule.name}"`);
+        }
+        if (!Number.isFinite(verificationMetrics.costUsd)) {
+          throw new Error(`Verification cost for rule "${rule.name}" exceeds the numeric range`);
+        }
+        return {
+          durationMs: verificationMetrics.durationMs,
+          costUsd: verificationMetrics.costUsd,
+          status: evaluation.result.status === 'violation' ? 'violation' : 'pass',
+        };
+      }) ?? [];
+      return {
+        name: rule.name,
+        enabled: rule.enabled,
+        skipped: report === undefined || report.status === 'skipped',
+        tags: rule.tags,
+        verifications,
+      };
+    }),
+  }, null, 2)}\n`;
 }
 
 function formatDuration(durationMs: number): string {

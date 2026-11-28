@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { lstat } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { after, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { runProgram } from '../dist/adapter/cli/program.js';
 import { terminalCapabilities } from '../dist/adapter/cli/progress.js';
@@ -35,6 +36,20 @@ import {
 } from './support.ts';
 
 const sandbox = createSandbox('coderuler-cli-');
+
+type CheckStats = {
+  readonly rules: readonly {
+    readonly name: string;
+    readonly enabled: boolean;
+    readonly skipped: boolean;
+    readonly tags: readonly string[];
+    readonly verifications: readonly {
+      readonly durationMs: number;
+      readonly costUsd: number;
+      readonly status: 'pass' | 'violation';
+    }[];
+  }[];
+};
 
 const fixtures: DecisionFixture[] = [];
 
@@ -1635,6 +1650,179 @@ test('check bounds evaluation concurrency and keeps result order', async () => {
     assert.match(cardSection(card, 'Result'), /status: pass/);
     for (const other of filepaths.filter(path => path !== filepath)) assert.equal(card.includes(other), false, card);
   }
+});
+
+test('check --report writes rule states and effective verification outcomes', async () => {
+  const target = sandbox.isolated('check-report-states');
+  writeFiles(target, {
+    'src/a.txt': 'MARKER-OK',
+    'src/b.txt': 'missing marker',
+    'src/c.txt': 'missing marker',
+  });
+  writeRule(target, 'a-marker', markerRule('Missing marker').replace(
+    '  files =',
+    "  tags = ['quality'];\n  files =",
+  ));
+  writeRule(target, 'b-disabled', DISABLED);
+  writeRule(target, 'c-no-match', NO_MATCH);
+  writeRule(target, 'd-false-gate', GATE_REASON);
+  writeRule(target, 'e-excluded', GATE_THROW.replace(
+    '  files =',
+    "  tags = ['experimental'];\n  files =",
+  ));
+  writeFile(join(target.cwd, '.coderuler', 'suppressions.yml'), `suppressions:
+  a-marker:
+    - files: ["src/c.txt"]
+      reason: Accepted existing issue
+`);
+
+  const result = await runCli([
+    'check', 'src', '--json', '--exclude-tags', 'experimental', '--report', 'stats.json',
+  ], target);
+  assert.equal(result.status, 1, result.stderr);
+  const stdoutReports = parseCheckOutput(result, 'check report');
+  assert.deepEqual(stdoutReports.map(report => report.name), ['a-marker']);
+  assert.deepEqual(scopeSubjects(stdoutReports[0]!, 'check report').map(subject => subject.filepath), ['src/b.txt']);
+
+  const stats = JSON.parse(await readFile(join(target.cwd, 'stats.json'), 'utf8')) as CheckStats;
+  assert.deepEqual(
+    stats.rules.map(({ name, enabled, skipped, tags, verifications }) => ({
+      name,
+      enabled,
+      skipped,
+      tags,
+      verifications: verifications.map(({ costUsd, status }) => ({ costUsd, status })),
+    })),
+    [
+      {
+        name: 'a-marker',
+        enabled: true,
+        skipped: false,
+        tags: ['quality'],
+        verifications: [
+          { costUsd: 0, status: 'pass' },
+          { costUsd: 0, status: 'violation' },
+          { costUsd: 0, status: 'pass' },
+        ],
+      },
+      { name: 'b-disabled', enabled: false, skipped: true, tags: [], verifications: [] },
+      { name: 'c-no-match', enabled: true, skipped: true, tags: [], verifications: [] },
+      { name: 'd-false-gate', enabled: true, skipped: true, tags: [], verifications: [] },
+      { name: 'e-excluded', enabled: true, skipped: true, tags: ['experimental'], verifications: [] },
+    ],
+  );
+  for (const verification of stats.rules.flatMap(rule => rule.verifications)) {
+    assert.ok(Number.isFinite(verification.durationMs));
+    assert.ok(verification.durationMs >= 0);
+  }
+
+  const absoluteReportPath = join(target.cwd, 'stats.json');
+  const filtered = await runCli([
+    'check', 'src', '--json', '--tags', 'absent', '--report', absoluteReportPath,
+  ], target);
+  assert.equal(filtered.status, 0, filtered.stderr);
+  assert.equal(parseCheckOutput(filtered, 'filtered check report').length, 0);
+  const replaced = JSON.parse(await readFile(absoluteReportPath, 'utf8')) as CheckStats;
+  assert.deepEqual(
+    replaced.rules.map(({ name, enabled, skipped, tags, verifications }) => ({
+      name,
+      enabled,
+      skipped,
+      tags,
+      verificationCount: verifications.length,
+    })),
+    [
+      { name: 'a-marker', enabled: true, skipped: true, tags: ['quality'], verificationCount: 0 },
+      { name: 'b-disabled', enabled: false, skipped: true, tags: [], verificationCount: 0 },
+      { name: 'c-no-match', enabled: true, skipped: true, tags: [], verificationCount: 0 },
+      { name: 'd-false-gate', enabled: true, skipped: true, tags: [], verificationCount: 0 },
+      { name: 'e-excluded', enabled: true, skipped: true, tags: ['experimental'], verificationCount: 0 },
+    ],
+  );
+});
+
+test('check --report measures and prices concurrent AI verifications separately', async () => {
+  const target = sandbox.isolated('check-report-concurrency');
+  writeFiles(target, { 'src/a.txt': 'alpha', 'src/b.txt': 'beta' });
+  writeRule(target, 'ai-policy', `import { Rule, pass } from '@alex-dbs/coderuler';
+export default class AiPolicy extends Rule {
+  files = ['src/**/*.txt'];
+  check = async (subject, context) => {
+    const first = await context.ai({ rule: 'Files must be tidy.' });
+    if (subject.filepath === 'src/a.txt') {
+      await context.ai({ rule: 'Check this file a second time.' });
+      return pass();
+    }
+    return first;
+  };
+}
+`);
+  const fixture = await decisionFixture({ hold: true, probability: 0.1 });
+  const run = runCli(
+    ['check', '--concurrency', '2', '--threshold', '0.4', '--report', 'stats.json'],
+    target,
+    {
+      ...fixture.env,
+      RK_BACKEND: 'jev',
+      RK_INPUT_COST_PER_MILLION: '1000000',
+      RK_OUTPUT_COST_PER_MILLION: '2000000',
+    },
+  );
+  let finished = false;
+  try {
+    await fixture.waitForRequests(2);
+    assert.equal(fixture.requests.length, 2);
+    fixture.release('src/b.txt');
+    // A real held HTTP response is required to measure backend wait time.
+    await delay(50);
+
+    const result = await releaseUntilDone(fixture, run);
+    finished = true;
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(fixture.requests.length, 3);
+
+    const stats = JSON.parse(await readFile(join(target.cwd, 'stats.json'), 'utf8')) as CheckStats;
+    assert.equal(stats.rules.length, 1);
+    const rule = stats.rules[0]!;
+    assert.deepEqual(
+      { name: rule.name, enabled: rule.enabled, skipped: rule.skipped, tags: rule.tags },
+      { name: 'ai-policy', enabled: true, skipped: false, tags: [] },
+    );
+    assert.deepEqual(
+      rule.verifications.map(({ costUsd, status }) => ({ costUsd, status })),
+      [
+        { costUsd: 26, status: 'pass' },
+        { costUsd: 13, status: 'violation' },
+      ],
+    );
+    assert.ok(rule.verifications.every(({ durationMs }) => Number.isFinite(durationMs) && durationMs >= 0));
+    assert.ok(rule.verifications[0]!.durationMs >= 40);
+  } finally {
+    if (!finished) run.terminate();
+  }
+});
+
+test('check --report does not write on execution failure and reports write errors', async () => {
+  const failed = sandbox.isolated('check-report-failure');
+  writeFiles(failed, { 'src/a.txt': 'alpha' });
+  writeRule(failed, 'throwing', THROWING_CHECK);
+  const executionFailure = await runCli(['check', '--json', '--report', 'stats.json'], failed);
+  assert.equal(executionFailure.status, 2, executionFailure.stderr);
+  assert.equal(executionFailure.stdout, '');
+  assert.match(executionFailure.stderr, /check exploded/);
+  await assert.rejects(lstat(join(failed.cwd, 'stats.json')), { code: 'ENOENT' });
+
+  const unwritable = sandbox.isolated('check-report-write-error');
+  writeFiles(unwritable, { 'src/a.txt': 'alpha' });
+  writeRule(unwritable, 'passing', PASS_RULE);
+  const writeFailure = await runCli(
+    ['check', '--json', '--report', 'missing/stats.json'],
+    unwritable,
+  );
+  assert.equal(writeFailure.status, 2, writeFailure.stderr);
+  assert.equal(writeFailure.stdout, '');
+  assert.match(writeFailure.stderr, /stats\.json/);
+  await assert.rejects(lstat(join(unwritable.cwd, 'missing')), { code: 'ENOENT' });
 });
 
 test('inspect resolves explicit paths, names and home rules', async () => {

@@ -113,6 +113,16 @@ export interface RuleEvaluation {
   readonly result: EvaluationResult;
 }
 
+export interface VerificationMetrics {
+  readonly durationMs: number;
+  readonly costUsd: number;
+}
+
+export type VerificationObserver = (
+  evaluation: RuleEvaluation,
+  metrics: VerificationMetrics,
+) => void;
+
 export interface RuleReport {
   readonly name: string;
   readonly ruleFile: string;

@@ -83,13 +83,13 @@ export function createServices(
           ...ruleServices,
           createProject: project.createProject,
           resolveTarget: project.resolveTarget,
-          runRules: (rules, runContext) =>
+          runRules: (rules, runContext, onVerification) =>
             execution.executeRules(rules, {
               ...runContext,
               createLspBackend: runContext.createLspBackend ?? createLspBackend,
               createRubyLspBackend: runContext.createRubyLspBackend ?? createRubyLspBackend,
               createTypescriptLspBackend: runContext.createTypescriptLspBackend ?? createTypescriptLspBackend,
-            }),
+            }, onVerification),
           decisionResolver: (thresholdOverride?: number, pricingOverrides?: Partial<TokenPricing>) =>
             settings.createDecisionResolver(env, thresholdOverride, pricingOverrides),
           async collectChanges(root: string, base: string) {

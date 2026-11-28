@@ -1,6 +1,14 @@
+import { writeFile } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 
-import type { DiffChanges, LoadedRule, RuleReport, RunContext } from '../../../app/ports.js';
+import type {
+  DiffChanges,
+  LoadedRule,
+  RuleEvaluation,
+  RuleReport,
+  RunContext,
+  VerificationMetrics,
+} from '../../../app/ports.js';
 import type { PullRequestCheckout } from '../../github/pull-request.js';
 import type { RuleRepositoryCheckout } from '../../git/rules.js';
 import { CliExit, EXIT_VIOLATION } from '../exit.js';
@@ -14,6 +22,8 @@ import {
   renderCheckJsonl,
   renderCheckSummary,
   renderViolationComments,
+  renderCheckStats,
+  type CheckStatsRule,
   type WalkthroughRenderer,
 } from '../reports.js';
 import type { CheckOptions, CheckServices, CliContext, RuleSelectorResolution } from '../services.js';
@@ -40,6 +50,11 @@ async function runCheck(
     let root: string;
     let rules: readonly LoadedRule[];
     let walkthrough: WalkthroughRenderer | undefined;
+    let statsReport: {
+      readonly filepath: string;
+      readonly rules: readonly CheckStatsRule[];
+      readonly metrics: Map<RuleEvaluation, VerificationMetrics>;
+    } | undefined;
     try {
       if (options.pr !== undefined) {
         checkout = await services.checkoutPullRequest(options.pr, options.base);
@@ -64,6 +79,15 @@ async function runCheck(
         choice,
         checkout?.rulesRoot ?? area.root,
       );
+      statsReport = options.report === undefined ? undefined : {
+        filepath: resolve(context.cwd, options.report),
+        rules: prepared.rules.map(({ name, rule }) => ({
+          name,
+          enabled: rule.enabled,
+          tags: [...(rule.tags ?? [])],
+        })),
+        metrics: new Map<RuleEvaluation, VerificationMetrics>(),
+      };
       rules = options.tags.length === 0 && options.excludeTags.length === 0
         ? prepared.rules
         : prepared.rules.filter(({ rule }) =>
@@ -103,11 +127,25 @@ async function runCheck(
         }),
       };
       const startedAt = performance.now();
-      reports = await services.runRules(rules, runContext);
+      if (statsReport === undefined) {
+        reports = await services.runRules(rules, runContext);
+      } else {
+        const { metrics } = statsReport;
+        reports = await services.runRules(rules, runContext, (evaluation, verificationMetrics) => {
+          metrics.set(evaluation, verificationMetrics);
+        });
+      }
       durationMs = performance.now() - startedAt;
     } finally {
       walkthrough?.finish();
       progress?.stop();
+    }
+    if (statsReport !== undefined) {
+      await writeFile(
+        statsReport.filepath,
+        renderCheckStats(statsReport.rules, reports, statsReport.metrics),
+        'utf8',
+      );
     }
     const reportOptions = {
       durationMs,

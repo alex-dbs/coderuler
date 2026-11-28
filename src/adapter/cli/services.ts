@@ -5,6 +5,7 @@ import type {
   RuleReport,
   RuleSelection,
   RunContext,
+  VerificationObserver,
 } from '../../app/ports.js';
 import type { RuleTestResult } from '../../app/rule-tests.js';
 import type { TokenPricing } from '../../app/rule.js';
@@ -33,6 +34,7 @@ export interface CheckOptions {
   readonly excludeTags: readonly string[];
   readonly json?: boolean;
   readonly jsonl?: boolean;
+  readonly report?: string;
   readonly outputAll?: boolean;
   readonly debug?: boolean;
   readonly verbose?: boolean;
@@ -92,6 +94,7 @@ export interface ExecutionServices extends RuleServices {
   readonly runRules: (
     rules: readonly LoadedRule[],
     context: RunContext,
+    onVerification?: VerificationObserver,
   ) => Promise<readonly RuleReport[]>;
   readonly decisionResolver: (
     thresholdOverride?: number,
