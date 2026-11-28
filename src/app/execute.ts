@@ -25,9 +25,10 @@ import type {
   RuleReport,
   RunContext,
   RunEvent,
+  VerificationObserver,
 } from './ports.js';
 import { applySuppressions } from './suppressions.js';
-import type { EvaluationResult, SuppressionConfig } from './suppressions.js';
+import type { SuppressionConfig } from './suppressions.js';
 import { createRunLsp } from './lsp.js';
 import { mapConcurrent } from './concurrency.js';
 import { evaluateAi } from './evaluators.js';
@@ -86,6 +87,7 @@ interface Plan {
 export async function executeRules(
   rules: readonly LoadedRule[],
   context: RunContext,
+  onVerification?: VerificationObserver,
 ): Promise<readonly RuleReport[]> {
   const goLsp = createRunLsp(context.project, context.createLspBackend);
   const rubyLsp = createRunLsp(context.project, context.createRubyLspBackend);
@@ -114,7 +116,9 @@ export async function executeRules(
   };
   let failed = false;
   try {
-    const reports = await executeRun(rules, context, goLsp.tools, rubyLsp.tools, typescriptLsp.tools, scheduleWork, abortLsp);
+    const reports = await executeRun(
+      rules, context, goLsp.tools, rubyLsp.tools, typescriptLsp.tools, scheduleWork, abortLsp, onVerification,
+    );
     await drainStartedWork();
     return reports;
   } catch (error) {
@@ -139,6 +143,7 @@ async function executeRun(
   typescriptLsp: LspTools,
   scheduleWork: <T>(work: Promise<T>) => Promise<T>,
   abortLsp: () => void,
+  onVerification?: VerificationObserver,
 ): Promise<readonly RuleReport[]> {
   let completedSelections = 0;
   let completedEvaluations = 0;
@@ -302,8 +307,9 @@ async function executeRun(
     subject: Subject<JsonValue>,
     evaluationId: number,
     reportFailure: (error: unknown) => void,
-  ): Promise<EvaluationResult> => {
-    plan.evaluationStartedAt ??= performance.now();
+  ): Promise<RuleEvaluation> => {
+    const verificationStartedAt = onVerification === undefined ? undefined : performance.now();
+    plan.evaluationStartedAt ??= verificationStartedAt ?? performance.now();
     const { name, rule } = plan;
     emit({ type: 'evaluation', evaluationId, name, subject });
     let trackedUsage: AiUsage | undefined;
@@ -402,12 +408,19 @@ async function executeRun(
 
     const normalized: CheckResult = trackedUsage === undefined ? result : { ...result, usage: trackedUsage };
     const effective = applySuppressions(suppressions, name, subject, normalized);
+    const evaluation: RuleEvaluation = { subject, result: effective };
+    if (onVerification !== undefined) {
+      onVerification(evaluation, {
+        durationMs: performance.now() - verificationStartedAt!,
+        costUsd: trackedUsage === undefined ? 0 : trackedUsage.inputCost + trackedUsage.outputCost,
+      });
+    }
     emit({ type: 'result', evaluationId, name, subject, result: effective });
     context.emit?.({
       type: 'progress', phase: 'evaluation', completed: ++completedEvaluations, total: tasks.length,
     });
     plan.evaluationFinishedAt = performance.now();
-    return effective;
+    return evaluation;
   };
 
   const plans: Plan[] = [];
@@ -555,7 +568,7 @@ async function executeRun(
   );
   for (let index = 0; index < tasks.length; index += 1) {
     const task = tasks[index]!;
-    task.plan.evaluations.push({ subject: task.subject, result: results[index]! });
+    task.plan.evaluations.push(results[index]!);
   }
 
   return plans.map(plan => {

@@ -77,6 +77,7 @@ The default target is `.`. A file or folder target narrows selection inside the 
 | `--json` | Off | Print one JSON document |
 | `--jsonl` | Off | Print JSON Lines rule records |
 | `--output-all` | Off | Include passes, skips, and every evaluation |
+| `--report <filepath>` | None | Write rule and verification statistics to a separate JSON file |
 | `--debug` | Off | Stream framework metadata and force concurrency `1` |
 | `--verbose` | Off | Stream a redacted execution walkthrough |
 | `--diff`, `--diff-only` | Off | Limit checks to changed files and affected groups |
@@ -93,7 +94,7 @@ coderuler check . --rules 'https://github.com/acme/company-rules.git#main'
 ```
 
 For rule-name and discovery behavior, see the description under [Validate](#validate).
-Tags are space-separated, exact, and case-sensitive. Exclusion takes precedence over inclusion. With no tag flags, `check` uses every rule. If the filters match no rules, `check` succeeds with zero rules.
+Tags are space-separated, exact, and case-sensitive. Exclusion takes precedence over inclusion. With no tag flags, `check` uses every rule. If the filters match no rules, `check` succeeds without running a rule.
 
 ```sh
 coderuler check src --tags go security --exclude-tags experimental
@@ -174,6 +175,8 @@ Check JSON has this envelope:
 The number is illustrative, not a performance claim. A report contains `name`, `ruleFile`, `status`, `durationMs`, `evaluations`, and an optional `reason`. Each evaluation contains `subject` and `result`.
 
 By default, both machine formats include violating rules and violation evaluations only. Add `--output-all` to include every report and evaluation. A successful default check can therefore have an empty `reports` array.
+
+The `--report <filepath>` file includes every loaded rule, including rules excluded by tag filters. It records each effective verification status, duration, and estimated cost for calls made through `context.ai`. Relative paths start from the invocation directory. The file is replaced after a successful check run.
 
 Check JSON Lines emits one report per line with `type: 'rule'`. It has no envelope or final summary record. An all-passing check can produce no JSON Lines records unless `--output-all` is set.
 
