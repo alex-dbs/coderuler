@@ -90,7 +90,7 @@ export function fixturePackages(): readonly FixturePackage[] {
   add('fixture-optional-peer', { peerDependencies: { 'fixture-engine': '1.0.0' }, peerDependenciesMeta: { 'fixture-engine': { optional: true } } });
   add('fixture-peer-one', { peerDependencies: { 'fixture-shared': '1.0.0' } });
   add('fixture-peer-two', { peerDependencies: { 'fixture-shared': '2.0.0' } });
-  const marker = 'require("node:fs").writeFileSync(process.env.RK_DEPENDENCY_SCRIPT_MARKER, "executed")';
+  const marker = 'require("node:fs").writeFileSync(process.env.CR_DEPENDENCY_SCRIPT_MARKER, "executed")';
   for (const lifecycle of ['preinstall', 'install', 'postinstall']) {
     add(`fixture-${lifecycle}`, { scripts: { [lifecycle]: `node -e '${marker}'` } });
   }
@@ -230,8 +230,8 @@ export function dependencyFixtureEnvironment(
   const preload = fileURLToPath(new URL('./dependency-preload.ts', import.meta.url));
   return {
     NODE_OPTIONS: `${options.nodeOptions ?? ''} --import=${JSON.stringify(preload)}`.trim(),
-    RK_DEPENDENCY_FIXTURE: fixture.configuration,
-    RK_DEPENDENCY_FIXTURE_MODE: options.mode ?? 'all',
-    ...(options.requestLog === undefined ? {} : { RK_DEPENDENCY_REQUEST_LOG: options.requestLog }),
+    CR_DEPENDENCY_FIXTURE: fixture.configuration,
+    CR_DEPENDENCY_FIXTURE_MODE: options.mode ?? 'all',
+    ...(options.requestLog === undefined ? {} : { CR_DEPENDENCY_REQUEST_LOG: options.requestLog }),
   };
 }

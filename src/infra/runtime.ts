@@ -38,7 +38,7 @@ export function createServices(
     dependenciesPromise ??= (async () => {
       const { createRuleDependencyManager } = await import('../adapter/filesystem/dependencies.js');
       return createRuleDependencyManager({
-        ...(env.RK_DEPENDENCY_CACHE === undefined ? {} : { cacheRoot: resolve(cwd, env.RK_DEPENDENCY_CACHE) }),
+        ...(env.CR_DEPENDENCY_CACHE === undefined ? {} : { cacheRoot: resolve(cwd, env.CR_DEPENDENCY_CACHE) }),
         onWarning: message => context.writeError(`coderuler: ${context.redact(escapeDiagnostic(message))}\n`),
       });
     })();

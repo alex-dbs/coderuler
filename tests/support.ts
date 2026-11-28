@@ -80,7 +80,7 @@ function withoutInheritedOverrides(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv
   for (const [name, value] of Object.entries(source)) {
     if (
       name === 'FORCE_COLOR' ||
-      name.startsWith('RK_') ||
+      name.startsWith('CR_') ||
       name.startsWith('TYPESAFE_') ||
       name.startsWith('OPENAI_')
     ) continue;

@@ -55,7 +55,7 @@ function openAIEnv(
   overrides: Record<string, string | undefined> = {},
 ): Record<string, string | undefined> {
   return {
-    RK_BACKEND: 'openai',
+    CR_BACKEND: 'openai',
     OPENAI_API_KEY: fixture.apiKey,
     OPENAI_BASE_URL: `${fixture.baseUrl}/v1`,
     ...overrides,
@@ -393,7 +393,7 @@ test('keeps concurrent Decisions calls and observer exchanges local to each call
   }
 });
 
-test('selects OpenAI via RK_BACKEND and keeps Jev as the default with rule overrides', async () => {
+test('selects OpenAI via CR_BACKEND and keeps Jev as the default with rule overrides', async () => {
   const fixture = await startDecisionFixture();
   fixture.answer = request => request.path.endsWith('/decisions')
     ? reply(response(predicate(0.8)))
@@ -424,7 +424,7 @@ test('selects OpenAI via RK_BACKEND and keeps Jev as the default with rule overr
     assert.equal(fixture.requests.at(-1)?.path, '/v1/systemone');
 
     const ruleSelectsOpenAI = createDecisionResolver({
-      RK_BACKEND: 'jev',
+      CR_BACKEND: 'jev',
       ...jevEnv,
       OPENAI_API_KEY: API_KEY,
       OPENAI_BASE_URL: `${fixture.baseUrl}/v1`,
@@ -439,7 +439,7 @@ test('selects OpenAI via RK_BACKEND and keeps Jev as the default with rule overr
 
 test('rejects unknown environment backends with the supported values', () => {
   assert.throws(
-    () => createDecisionResolver({ RK_BACKEND: 'other' })({}),
+    () => createDecisionResolver({ CR_BACKEND: 'other' })({}),
     { message: "Unknown decision backend 'other'; supported backends: jev, openai" },
   );
 });
@@ -459,9 +459,9 @@ test('uses selected-provider model and pricing defaults while preserving overrid
 
     const env = openAIEnv(fixture, {
       OPENAI_DEFAULT_MODEL: ' env-model ',
-      RK_THRESHOLD: '0.8',
-      RK_INPUT_COST_PER_MILLION: '1.5',
-      RK_OUTPUT_COST_PER_MILLION: '2.5',
+      CR_THRESHOLD: '0.8',
+      CR_INPUT_COST_PER_MILLION: '1.5',
+      CR_OUTPUT_COST_PER_MILLION: '2.5',
     });
     const fromEnvironment = createDecisionResolver(env)({});
     assert.equal(fromEnvironment.threshold, 0.8);
@@ -507,7 +507,7 @@ test('reads only selected-provider settings and resolves OpenAI keys and setting
     assert.equal(record(fixture.requests.at(-1)!.body, 'OpenAI request').model, 'openai-env-model');
 
     const jevSelected = createDecisionResolver({
-      RK_BACKEND: 'jev',
+      CR_BACKEND: 'jev',
       TYPESAFE_API_KEY: API_KEY,
       TYPESAFE_BASE_URL: fixture.baseUrl,
       OPENAI_API_KEY: ' ',
@@ -516,8 +516,8 @@ test('reads only selected-provider settings and resolves OpenAI keys and setting
     })({});
     assert.ok(jevSelected.backend instanceof JevAdapter);
 
-    const missingKey = createDecisionResolver({ RK_BACKEND: 'openai' });
-    assert.doesNotThrow(() => createDecisionResolver({ RK_BACKEND: 'openai' }));
+    const missingKey = createDecisionResolver({ CR_BACKEND: 'openai' });
+    assert.doesNotThrow(() => createDecisionResolver({ CR_BACKEND: 'openai' }));
     assert.throws(() => missingKey({}), { message: 'No decision API key: set OPENAI_API_KEY' });
 
     const blankKey = createDecisionResolver(openAIEnv(fixture, { OPENAI_API_KEY: '   ' }));

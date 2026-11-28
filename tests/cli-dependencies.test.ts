@@ -39,7 +39,7 @@ async function cli(
     env: {
       ...consumer.env,
       ...dependencyFixtureEnvironment(registry, { mode, requestLog }),
-      RK_DEPENDENCY_CACHE: 'dependency-cache',
+      CR_DEPENDENCY_CACHE: 'dependency-cache',
       // The CLI runs by absolute Node path; neither npm nor any other executable is available.
       PATH: join(consumer.root, 'no-executables'),
       ...overrides,
@@ -125,7 +125,7 @@ ${join(consumer.cwd, '.coderuler/coderuler.lock')}
     assert.equal(entry.integrity, artifact.integrity);
     assert.match(entry.integrity, /^sha512-/);
   }
-  assert.ok(existsSync(join(consumer.cwd, 'dependency-cache/tarballs')), 'relative RK_DEPENDENCY_CACHE must resolve against invocation cwd');
+  assert.ok(existsSync(join(consumer.cwd, 'dependency-cache/tarballs')), 'relative CR_DEPENDENCY_CACHE must resolve against invocation cwd');
   assert.deepEqual(readdirSync(join(consumer.cwd, 'dependency-cache')), ['tarballs']);
   for (const name of ['fixture-policy', 'fixture-shared']) {
     const installed = lstatSync(join(consumer.cwd, '.coderuler/node_modules', name));

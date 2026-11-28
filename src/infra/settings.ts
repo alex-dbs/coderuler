@@ -72,7 +72,7 @@ export function createDecisionResolver(
   if (outputOverride !== undefined) validatePrice(outputOverride, '--output-cost-per-million');
 
   return settings => {
-    const backend = settings.backend ?? setting(env, 'RK_BACKEND') ?? DEFAULT_BACKEND;
+    const backend = settings.backend ?? setting(env, 'CR_BACKEND') ?? DEFAULT_BACKEND;
     if (backend !== 'jev' && backend !== 'openai') {
       throw new Error(`Unknown decision backend '${backend}'; supported backends: jev, openai`);
     }
@@ -84,8 +84,8 @@ export function createDecisionResolver(
     } else if (settings.threshold !== undefined) {
       threshold = validateThreshold(settings.threshold, 'rule.settings.threshold');
     } else {
-      const raw = setting(env, 'RK_THRESHOLD');
-      threshold = raw === undefined ? DEFAULT_THRESHOLD : parseThreshold(raw, 'RK_THRESHOLD');
+      const raw = setting(env, 'CR_THRESHOLD');
+      threshold = raw === undefined ? DEFAULT_THRESHOLD : parseThreshold(raw, 'CR_THRESHOLD');
     }
 
     if (settings.inputCostPerMillion !== undefined) {
@@ -96,11 +96,11 @@ export function createDecisionResolver(
     }
     const pricing: TokenPricing = {
       inputCostPerMillion: price(
-        inputOverride, settings.inputCostPerMillion, env, 'RK_INPUT_COST_PER_MILLION',
+        inputOverride, settings.inputCostPerMillion, env, 'CR_INPUT_COST_PER_MILLION',
         isOpenAI ? OPENAI_DEFAULT_INPUT_COST_PER_MILLION : DEFAULT_INPUT_COST_PER_MILLION,
       ),
       outputCostPerMillion: price(
-        outputOverride, settings.outputCostPerMillion, env, 'RK_OUTPUT_COST_PER_MILLION', DEFAULT_OUTPUT_COST_PER_MILLION,
+        outputOverride, settings.outputCostPerMillion, env, 'CR_OUTPUT_COST_PER_MILLION', DEFAULT_OUTPUT_COST_PER_MILLION,
       ),
     };
 

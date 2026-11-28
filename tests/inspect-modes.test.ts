@@ -240,7 +240,7 @@ export default class Example extends Rule {
 `;
   const target = project('openai-redaction', rule, `source ${secret}`);
   const overrides = {
-    RK_BACKEND: 'openai',
+    CR_BACKEND: 'openai',
     OPENAI_API_KEY: secret,
     OPENAI_BASE_URL: `${backend.baseUrl}/v1`,
   };
@@ -329,7 +329,7 @@ export default class Example extends Rule {
 `;
   const target = project('openai-http-diagnostic', rule, `source ${secret}`);
   const overrides = {
-    RK_BACKEND: 'openai',
+    CR_BACKEND: 'openai',
     OPENAI_API_KEY: secret,
     OPENAI_BASE_URL: `${backend.baseUrl}/v1`,
   };
@@ -596,7 +596,7 @@ test('inspect pricing overrides independently replace rule and environment rates
       await context.test(`${mode} ${name}`, async () => {
         const target = project(`prices-${mode}-${inputPrice}-${outputPrice}`, rule);
         const result = await runProgramCaptured(['inspect', 'example', mode, ...flags], target, {
-          ...backend.env, RK_INPUT_COST_PER_MILLION: '99', RK_OUTPUT_COST_PER_MILLION: '101',
+          ...backend.env, CR_INPUT_COST_PER_MILLION: '99', CR_OUTPUT_COST_PER_MILLION: '101',
         });
         assert.equal(result.status, 0, result.stderr);
         const document = inspection(result, mode);

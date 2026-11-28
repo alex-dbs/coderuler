@@ -513,7 +513,7 @@ export const aiTests = [
   test('provider violation assertion').withFiles({ 'inputs/bad.txt': 'BAD' }).violates(),
 ];`);
   const openAiEnv = {
-    RK_BACKEND: 'openai',
+    CR_BACKEND: 'openai',
     OPENAI_API_KEY: fixture.apiKey,
     OPENAI_BASE_URL: `${fixture.baseUrl}/v1`,
   };
