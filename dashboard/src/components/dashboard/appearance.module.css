@@ -1,0 +1,12 @@
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.placeholder {
+  display: block;
+  width: 38px;
+  height: 38px;
+  flex: none;
+}
