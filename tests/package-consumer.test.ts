@@ -451,7 +451,7 @@ function runNpm(args: readonly string[], cwd: string, timeout?: number): RunResu
   return run(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, options);
 }
 
-const CREDENTIAL_PREFIXES = ['RK_', 'TYPESAFE_', 'OPENAI_'];
+const CREDENTIAL_PREFIXES = ['CR_', 'TYPESAFE_', 'OPENAI_'];
 const PROXY_KEYS: Readonly<Record<string, true>> = {
   http_proxy: true,
   https_proxy: true,
@@ -496,7 +496,7 @@ function runSourceCli(
     cwd: options.cwd,
     env: isolatedEnv(options.home, {
       ...dependencyFixtureEnvironment(options.registry, { mode: options.mode ?? 'offline' }),
-      RK_DEPENDENCY_CACHE: join(options.home, 'dependency-cache'),
+      CR_DEPENDENCY_CACHE: join(options.home, 'dependency-cache'),
     }),
   });
 }
@@ -504,7 +504,7 @@ function runSourceCli(
 function runGlobalCli(args: readonly string[], options: { readonly cwd: string; readonly home: string; readonly extra?: Readonly<NodeJS.ProcessEnv> }): RunResult {
   const env = isolatedEnv(options.home, {
     ...dependencyFixtureEnvironment(consumer.registry, { mode: 'tarballs' }),
-    RK_DEPENDENCY_CACHE: join(consumer.root, 'dependency-cache'),
+    CR_DEPENDENCY_CACHE: join(consumer.root, 'dependency-cache'),
     ...options.extra,
   });
   if (process.platform === 'win32') {
@@ -1013,7 +1013,7 @@ test('the installed CLI runs a TypeScript rule on real files and reports pass by
   const runResult = runCli(consumer.app, ['check', 'src/clean.ts', '--rules', '.coderuler/license.rule.ts', '--json', '--output-all'], {
     cwd: consumer.app,
     home: consumer.cleanHome,
-    extra: { RK_BACKEND: 'not-a-real-backend', TYPESAFE_DEFAULT_MODEL: '' },
+    extra: { CR_BACKEND: 'not-a-real-backend', TYPESAFE_DEFAULT_MODEL: '' },
   });
   assert.equal(runResult.status, 0, runResult.stderr);
   const report = parseReport(runResult.stdout);
@@ -1135,7 +1135,7 @@ test('the globally installed CLI prefers the project-local SDK and acquires lock
     home: consumer.missingHome,
     extra: {
       DISABLE_TELEMETRY: '1', DO_NOT_TRACK: '1',
-      RK_DEPENDENCY_CACHE: cache, RK_DEPENDENCY_REQUEST_LOG: requestLog,
+      CR_DEPENDENCY_CACHE: cache, CR_DEPENDENCY_REQUEST_LOG: requestLog,
     },
   });
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
@@ -1158,7 +1158,7 @@ test('the globally installed CLI prefers the project-local SDK and acquires lock
     home: consumer.missingHome,
     extra: {
       ...dependencyFixtureEnvironment(consumer.registry, { mode: 'offline' }),
-      RK_DEPENDENCY_CACHE: cache,
+      CR_DEPENDENCY_CACHE: cache,
     },
   });
   assert.equal(offline.status, 0, `${offline.stdout}\n${offline.stderr}`);
@@ -1180,7 +1180,7 @@ test('the packed CLI installs typed rule packages locally, repairs them offline,
     cwd: app, home,
     extra: {
       ...dependencyFixtureEnvironment(consumer.registry, { mode: 'all' }),
-      RK_DEPENDENCY_CACHE: cache,
+      CR_DEPENDENCY_CACHE: cache,
     },
   });
   assert.equal(added.status, 0, `${added.stdout}\n${added.stderr}`);
@@ -1191,7 +1191,7 @@ ${join(directory, 'coderuler.lock')}
   const committed = await readFile(join(directory, 'coderuler.lock'), 'utf8');
   const offline = {
     ...dependencyFixtureEnvironment(consumer.registry, { mode: 'offline' }),
-    RK_DEPENDENCY_CACHE: cache,
+    CR_DEPENDENCY_CACHE: cache,
   };
   const synced = runGlobalCli(['deps', 'sync'], { cwd: app, home, extra: offline });
   assert.equal(synced.status, 0, synced.stderr);

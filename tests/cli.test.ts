@@ -1114,7 +1114,7 @@ test('check runs custom selectors, filters and checks without credentials', asyn
     'src/skip.txt': 'gamma',
   });
   writeRule(target, 'custom-select', CUSTOM_SELECT);
-  const result = await runCli(['check', '--json', '--output-all'], target, { RK_BACKEND: 'not-a-backend', RK_THRESHOLD: 'nonsense' });
+  const result = await runCli(['check', '--json', '--output-all'], target, { CR_BACKEND: 'not-a-backend', CR_THRESHOLD: 'nonsense' });
   assert.equal(result.status, 1, result.stderr);
   const report = reportNamed(parseCheckOutput(result, 'custom select'), 'custom-select', 'custom select');
   const subjects = scopeSubjects(report, 'custom select');
@@ -1216,7 +1216,7 @@ test('invalid environment prices are ignored by deterministic checks and rejecte
   writeFiles(target, { 'src/one.txt': 'SOURCE' });
   writeRule(target, 'lazy', PASS_RULE);
   const fixture = await decisionFixture();
-  const env = { ...fixture.env, RK_INPUT_COST_PER_MILLION: 'invalid', RK_OUTPUT_COST_PER_MILLION: 'invalid' };
+  const env = { ...fixture.env, CR_INPUT_COST_PER_MILLION: 'invalid', CR_OUTPUT_COST_PER_MILLION: 'invalid' };
   const deterministic = await runCli(['check', '--json', '--output-all'], target, env);
   assert.equal(deterministic.status, 0, deterministic.stderr);
   const report = reportNamed(parseCheckOutput(deterministic, 'deterministic pricing'), 'lazy', 'deterministic pricing');
@@ -1354,7 +1354,7 @@ export default class OpenAI extends Rule {
 `);
   const fixture = await decisionFixture();
   const env = {
-    RK_BACKEND: 'jev',
+    CR_BACKEND: 'jev',
     OPENAI_API_KEY: fixture.apiKey,
     OPENAI_BASE_URL: `${fixture.baseUrl}/v1`,
     OPENAI_CUSTOM_HEADERS: 'Authorization: Bearer other-key',
@@ -1428,7 +1428,7 @@ test('check and inspect report the effective flag, rule, environment and default
 
   for (const entry of cases) {
     fixture.probability = entry.probability;
-    const env = { ...fixture.env, RK_THRESHOLD: entry.env };
+    const env = { ...fixture.env, CR_THRESHOLD: entry.env };
     const flags = entry.flag === undefined ? [] : ['--threshold', entry.flag];
     for (const mode of ['--json', '--jsonl'] as const) {
       const result = await runCommand(
@@ -1498,7 +1498,7 @@ test('check fails without an API key, with an unknown backend and on transport e
   assert.match(missingKey.stderr, /TYPESAFE_API_KEY/);
   assert.equal(fixture.requests.length, 0);
 
-  const backend = await runCli(['check', '--json'], target, { ...fixture.env, RK_BACKEND: 'not-a-backend' });
+  const backend = await runCli(['check', '--json'], target, { ...fixture.env, CR_BACKEND: 'not-a-backend' });
   expectFailure(backend, 'unknown backend');
   assert.match(backend.stderr, /not-a-backend/);
   assert.equal(fixture.requests.length, 0);
@@ -1763,9 +1763,9 @@ export default class AiPolicy extends Rule {
     target,
     {
       ...fixture.env,
-      RK_BACKEND: 'jev',
-      RK_INPUT_COST_PER_MILLION: '1000000',
-      RK_OUTPUT_COST_PER_MILLION: '2000000',
+      CR_BACKEND: 'jev',
+      CR_INPUT_COST_PER_MILLION: '1000000',
+      CR_OUTPUT_COST_PER_MILLION: '2000000',
     },
   );
   let finished = false;

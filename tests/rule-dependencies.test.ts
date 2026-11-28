@@ -381,11 +381,11 @@ for (const name of ['fixture-preinstall', 'fixture-install', 'fixture-postinstal
   test(`rejects unsupported or inconsistent package contents: ${name}`, async context => {
     const target = setup(context);
     const marker = join(dirname(target.directory), 'lifecycle-executed');
-    const previous = process.env.RK_DEPENDENCY_SCRIPT_MARKER;
-    process.env.RK_DEPENDENCY_SCRIPT_MARKER = marker;
+    const previous = process.env.CR_DEPENDENCY_SCRIPT_MARKER;
+    process.env.CR_DEPENDENCY_SCRIPT_MARKER = marker;
     context.after(() => {
-      if (previous === undefined) delete process.env.RK_DEPENDENCY_SCRIPT_MARKER;
-      else process.env.RK_DEPENDENCY_SCRIPT_MARKER = previous;
+      if (previous === undefined) delete process.env.CR_DEPENDENCY_SCRIPT_MARKER;
+      else process.env.CR_DEPENDENCY_SCRIPT_MARKER = previous;
     });
     await assert.rejects(target.manager.change(target.directory, 'add', [name]));
     assert.equal(existsSync(marker), false);
@@ -411,11 +411,11 @@ test('rejects a hidden bundle even when its files occupy an actual locked nested
 test('publisher prepare/build scripts are accepted but never run; empty maps and optional overlap normalize like npm', async context => {
   const target = setup(context);
   const marker = join(dirname(target.directory), 'publisher-build-executed');
-  const previous = process.env.RK_DEPENDENCY_SCRIPT_MARKER;
-  process.env.RK_DEPENDENCY_SCRIPT_MARKER = marker;
+  const previous = process.env.CR_DEPENDENCY_SCRIPT_MARKER;
+  process.env.CR_DEPENDENCY_SCRIPT_MARKER = marker;
   context.after(() => {
-    if (previous === undefined) delete process.env.RK_DEPENDENCY_SCRIPT_MARKER;
-    else process.env.RK_DEPENDENCY_SCRIPT_MARKER = previous;
+    if (previous === undefined) delete process.env.CR_DEPENDENCY_SCRIPT_MARKER;
+    else process.env.CR_DEPENDENCY_SCRIPT_MARKER = previous;
   });
   const prepared = await target.manager.change(target.directory, 'add', ['fixture-empty', 'fixture-overlap', 'fixture-prepare']);
   assert.equal(existsSync(marker), false);

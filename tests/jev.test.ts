@@ -714,7 +714,7 @@ test('resolves the jev backend with the default model and threshold', async () =
 });
 
 test('prefers the flag threshold, then the rule, then the environment, then the default', () => {
-  const env = withKey({ RK_THRESHOLD: '0.9' });
+  const env = withKey({ CR_THRESHOLD: '0.9' });
 
   assert.equal(createDecisionResolver(env, 0.7)({ threshold: 0.5 }).threshold, 0.7);
   assert.equal(createDecisionResolver(env)({ threshold: 0.5 }).threshold, 0.5);
@@ -722,11 +722,11 @@ test('prefers the flag threshold, then the rule, then the environment, then the 
   assert.equal(createDecisionResolver(withKey())({}).threshold, 0.4);
 });
 
-test('does not consult an invalid RK_THRESHOLD that a rule threshold shadows', () => {
-  const env = withKey({ RK_THRESHOLD: 'abc' });
+test('does not consult an invalid CR_THRESHOLD that a rule threshold shadows', () => {
+  const env = withKey({ CR_THRESHOLD: 'abc' });
 
   assert.equal(createDecisionResolver(env)({ threshold: 0.5 }).threshold, 0.5);
-  assert.throws(() => createDecisionResolver(env)({}), /RK_THRESHOLD/);
+  assert.throws(() => createDecisionResolver(env)({}), /CR_THRESHOLD/);
 });
 
 test('rejects an invalid rule threshold naming the setting', () => {
@@ -738,7 +738,7 @@ test('rejects an invalid flag threshold naming the flag', () => {
 });
 
 test('resolves each price from flags, rule, environment, then defaults and preserves zero', () => {
-  const env = withKey({ RK_INPUT_COST_PER_MILLION: '3', RK_OUTPUT_COST_PER_MILLION: '4' });
+  const env = withKey({ CR_INPUT_COST_PER_MILLION: '3', CR_OUTPUT_COST_PER_MILLION: '4' });
   assert.deepEqual(createDecisionResolver(withKey())({}).pricing, {
     inputCostPerMillion: 0.042, outputCostPerMillion: 0,
   });
@@ -753,7 +753,7 @@ test('resolves each price from flags, rule, environment, then defaults and prese
     inputCostPerMillion: 3, outputCostPerMillion: 0,
   });
   assert.deepEqual(createDecisionResolver(withKey({
-    RK_INPUT_COST_PER_MILLION: '0', RK_OUTPUT_COST_PER_MILLION: '0',
+    CR_INPUT_COST_PER_MILLION: '0', CR_OUTPUT_COST_PER_MILLION: '0',
   }))({}).pricing, { inputCostPerMillion: 0, outputCostPerMillion: 0 });
   assert.deepEqual(createDecisionResolver(env)({ inputCostPerMillion: 0, outputCostPerMillion: 0 }).pricing, {
     inputCostPerMillion: 0, outputCostPerMillion: 0,
@@ -774,7 +774,7 @@ test('accepts finite nonnegative price bounds and eagerly rejects invalid flag o
 });
 
 test('reads invalid environment prices lazily and ignores them only when that price is shadowed', () => {
-  const env = withKey({ RK_INPUT_COST_PER_MILLION: 'invalid', RK_OUTPUT_COST_PER_MILLION: 'invalid' });
+  const env = withKey({ CR_INPUT_COST_PER_MILLION: 'invalid', CR_OUTPUT_COST_PER_MILLION: 'invalid' });
   assert.doesNotThrow(() => createDecisionResolver(env));
   assert.throws(() => createDecisionResolver(env)({}));
   assert.throws(() => createDecisionResolver(env)({ inputCostPerMillion: 0 }));
@@ -782,7 +782,7 @@ test('reads invalid environment prices lazily and ignores them only when that pr
   assert.deepEqual(createDecisionResolver(env, undefined, { inputCostPerMillion: 0 })({
     outputCostPerMillion: 0,
   }).pricing, { inputCostPerMillion: 0, outputCostPerMillion: 0 });
-  for (const field of ['RK_INPUT_COST_PER_MILLION', 'RK_OUTPUT_COST_PER_MILLION']) {
+  for (const field of ['CR_INPUT_COST_PER_MILLION', 'CR_OUTPUT_COST_PER_MILLION']) {
     for (const price of ['', ' ', '-1', 'NaN', 'Infinity', '1e999']) {
       assert.throws(() => createDecisionResolver(withKey({ [field]: price }))({}), `${field}: ${price}`);
     }
@@ -806,7 +806,7 @@ test('prefers the rule model over the environment model', async () => {
 });
 
 test('refuses an unknown backend and accepts the supported one', () => {
-  const env = withKey({ RK_BACKEND: 'other' });
+  const env = withKey({ CR_BACKEND: 'other' });
 
   thrownBy(() => createDecisionResolver(env)({}));
   assert.doesNotThrow(() => createDecisionResolver(env)({ backend: 'jev' }));
@@ -818,10 +818,10 @@ test('constructs a resolver without reading provider settings', () => {
       TYPESAFE_API_KEY: '',
       TYPESAFE_BASE_URL: 'not a url',
       TYPESAFE_DEFAULT_MODEL: '   ',
-      RK_THRESHOLD: 'abc',
-      RK_BACKEND: 'nope',
-      RK_INPUT_COST_PER_MILLION: 'invalid',
-      RK_OUTPUT_COST_PER_MILLION: 'invalid',
+      CR_THRESHOLD: 'abc',
+      CR_BACKEND: 'nope',
+      CR_INPUT_COST_PER_MILLION: 'invalid',
+      CR_OUTPUT_COST_PER_MILLION: 'invalid',
     }),
   );
 });
@@ -835,7 +835,7 @@ test('requires an API key only when a decision is actually resolved', () => {
 test('rejects a used environment setting that is blank', () => {
   const cases: readonly { readonly env: TestEnv; readonly name: string }[] = [
     { env: { TYPESAFE_API_KEY: '   ' }, name: 'TYPESAFE_API_KEY' },
-    { env: { TYPESAFE_API_KEY: API_KEY, RK_THRESHOLD: '  ' }, name: 'RK_THRESHOLD' },
+    { env: { TYPESAFE_API_KEY: API_KEY, CR_THRESHOLD: '  ' }, name: 'CR_THRESHOLD' },
     { env: { TYPESAFE_API_KEY: API_KEY, TYPESAFE_DEFAULT_MODEL: '' }, name: 'TYPESAFE_DEFAULT_MODEL' },
   ];
 

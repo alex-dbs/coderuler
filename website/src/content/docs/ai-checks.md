@@ -25,7 +25,7 @@ export TYPESAFE_DEFAULT_MODEL='jev-latest'
 For OpenAI, set:
 
 ```sh
-export RK_BACKEND='openai'
+export CR_BACKEND='openai'
 export OPENAI_API_KEY='your-api-key'
 export OPENAI_DEFAULT_MODEL='gpt-6-luna'
 ```
@@ -38,10 +38,10 @@ export OPENAI_DEFAULT_MODEL='gpt-6-luna'
 | `OPENAI_API_KEY` | None | OpenAI credential, read only when OpenAI is selected and an AI call runs |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI service base URL |
 | `OPENAI_DEFAULT_MODEL` | `gpt-6-luna` | OpenAI default model |
-| `RK_BACKEND` | `jev` | Backend: `jev` or `openai` |
-| `RK_THRESHOLD` | `0.4` | Decision threshold |
-| `RK_INPUT_COST_PER_MILLION` | Selected provider default | Estimated USD per million input tokens |
-| `RK_OUTPUT_COST_PER_MILLION` | `0` | Estimated USD per million output tokens |
+| `CR_BACKEND` | `jev` | Backend: `jev` or `openai` |
+| `CR_THRESHOLD` | `0.4` | Decision threshold |
+| `CR_INPUT_COST_PER_MILLION` | Selected provider default | Estimated USD per million input tokens |
+| `CR_OUTPUT_COST_PER_MILLION` | `0` | Estimated USD per million output tokens |
 
 Do not commit credentials to rules or fixtures.
 
@@ -121,9 +121,9 @@ The [Go dereference guard](https://github.com/alex-dbs/coderuler/blob/main/.code
 
 Jev and OpenAI return a probability of compliance. A probability of `1` means compliant, and `0` means noncompliant. The threshold is the cutoff for a passing result. A result passes only when its probability is strictly greater than the effective threshold. Equality is a violation.
 
-Threshold precedence is CLI `check --threshold` → rule `settings.threshold` → `RK_THRESHOLD` → `0.4`. The threshold must be finite and between `0` and `1`.
+Threshold precedence is CLI `check --threshold` → rule `settings.threshold` → `CR_THRESHOLD` → `0.4`. The threshold must be finite and between `0` and `1`.
 
-`RuleSettings.backend` supports `'jev'` and `'openai'`. Backend precedence is rule setting → `RK_BACKEND` → `jev`. Model precedence is rule setting → the selected provider's model variable → its default. Jev uses `TYPESAFE_DEFAULT_MODEL` and defaults to `jev-latest`; OpenAI uses `OPENAI_DEFAULT_MODEL` and defaults to `gpt-6-luna`. Set `model`, `threshold`, `inputCostPerMillion`, and `outputCostPerMillion` on a rule to override defaults.
+`RuleSettings.backend` supports `'jev'` and `'openai'`. Backend precedence is rule setting → `CR_BACKEND` → `jev`. Model precedence is rule setting → the selected provider's model variable → its default. Jev uses `TYPESAFE_DEFAULT_MODEL` and defaults to `jev-latest`; OpenAI uses `OPENAI_DEFAULT_MODEL` and defaults to `gpt-6-luna`. Set `model`, `threshold`, `inputCostPerMillion`, and `outputCostPerMillion` on a rule to override defaults.
 
 ## Cost
 
@@ -131,6 +131,6 @@ Costs depend on the provider, model, input size, and billing terms. Configured t
 
 Default input prices are `$0.042` per million tokens for Jev and `$0.10` for OpenAI. Both providers default to `$0` per million output tokens.
 
-Inspection reports calls, unreported calls, token counts, and estimated input/output costs. Missing provider counts remain unreported. Totals cover reported usage only. Price precedence is inspection override → rule setting → `RK_INPUT_COST_PER_MILLION` or `RK_OUTPUT_COST_PER_MILLION` → selected provider default. Override inspection prices with `--input-cost-per-million` and `--output-cost-per-million`.
+Inspection reports calls, unreported calls, token counts, and estimated input/output costs. Missing provider counts remain unreported. Totals cover reported usage only. Price precedence is inspection override → rule setting → `CR_INPUT_COST_PER_MILLION` or `CR_OUTPUT_COST_PER_MILLION` → selected provider default. Override inspection prices with `--input-cost-per-million` and `--output-cost-per-million`.
 
 See the [author reference](https://github.com/alex-dbs/coderuler/blob/main/skills/coderuler-new-rule/reference.md#ai-options-examples-and-settings) and [settings source](https://github.com/alex-dbs/coderuler/blob/main/src/infra/settings.ts) for the exact contracts.

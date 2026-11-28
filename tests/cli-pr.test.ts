@@ -621,8 +621,8 @@ globalThis.fetch = (input, init) => {
     ...dependencyFixtureEnvironment(dependencyRegistry, {
       mode, requestLog, nodeOptions: `--import=${JSON.stringify(pathToFileURL(preload).href)}`,
     }),
-    RK_DEPENDENCY_CACHE: join(target.root, 'rule-dependency-cache'),
-    RK_DEPENDENCY_SCRIPT_MARKER: join(target.root, 'lifecycle-ran'),
+    CR_DEPENDENCY_CACHE: join(target.root, 'rule-dependency-cache'),
+    CR_DEPENDENCY_SCRIPT_MARKER: join(target.root, 'lifecycle-ran'),
     PATH: bin,
     NODE_ENV: 'production',
   });
