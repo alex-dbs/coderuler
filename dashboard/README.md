@@ -12,6 +12,14 @@ docker compose up --build -d
 
 Open <http://127.0.0.1:3000>.
 
+## Run the published image
+
+Release tags publish the image to GitHub Container Registry:
+
+```sh
+docker run --rm -p 127.0.0.1:3000:3000 -v dashboard-data:/data ghcr.io/alex-dbs/coderuler/dashboard
+```
+
 ## Import a report with curl
 
 Create a report file:
