@@ -17,7 +17,7 @@ Open <http://127.0.0.1:3000>.
 Release tags publish the image to GitHub Container Registry:
 
 ```sh
-docker run --rm -p 127.0.0.1:3000:3000 -v dashboard-data:/data ghcr.io/alex-dbs/coderuler/dashboard:v1.10.0
+docker run --rm -p 127.0.0.1:3000:3000 -v dashboard-data:/data ghcr.io/alex-dbs/coderuler/dashboard
 ```
 
 ## Import a report with curl
