@@ -128,11 +128,13 @@ export interface GithubFixtureOptions {
   readonly metadata?: unknown;
   readonly metadataStatus?: number;
   readonly postStatus?: number;
+  readonly issueComments?: { body: string }[];
 }
 
 // The standalone server also supports a built-CLI child with a fetch preload;
 // tests running services in-process can use interceptGithub below instead.
 export async function startGithubFixture(target: PrFixture, options: GithubFixtureOptions = {}) {
+  const issueComments = options.issueComments ?? [];
   const requests: RequestRecord[] = [];
   const changed = git(target, 'diff', '--name-only', '--diff-filter=AM', target.base, target.head, '--', 'src');
   const files = (changed === '' ? [] : changed.split('\n')).map(filename => ({
@@ -153,13 +155,17 @@ export async function startGithubFixture(target: PrFixture, options: GithubFixtu
       response.end(JSON.stringify(options.metadata ?? { base: { ref: 'main' }, head: { sha: target.head } }));
     } else if (request.method === 'GET' && url.startsWith(`${pull}/files?`)) {
       response.end(JSON.stringify(files));
-    } else if (request.method === 'GET' && url.startsWith(`/repos/${PR_REPOSITORY}/pulls?`)) {
-      response.end(JSON.stringify([{ number: PR_NUMBER }]));
+    } else if (request.method === 'GET' && url.startsWith(`/repos/${PR_REPOSITORY}/issues/${PR_NUMBER}/comments?`)) {
+      const page = Number(new URL(url, 'https://api.github.com').searchParams.get('page') ?? '1');
+      response.end(JSON.stringify(issueComments.slice((page - 1) * 100, page * 100)));
     } else if (request.method === 'POST' && url === '/graphql') {
       response.end(JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } } }));
     } else if (request.method === 'POST' && [
       `${pull}/reviews`, `/repos/${PR_REPOSITORY}/issues/${PR_NUMBER}/comments`,
     ].includes(url)) {
+      if ((options.postStatus ?? 201) === 201 && url.endsWith('/issues/42/comments')) {
+        issueComments.push(JSON.parse(Buffer.concat(chunks).toString('utf8')) as { body: string });
+      }
       response.statusCode = options.postStatus ?? 201;
       response.end(JSON.stringify(response.statusCode === 201 ? { id: 1 } : { message: 'Fixture rejected comment' }));
     } else {

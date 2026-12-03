@@ -23,7 +23,75 @@ const marker = `<!-- coderuler:${signature} -->`;
 const fallback = [{ body, signature, locations: [] }];
 const detail = { body: { head: { sha: head } } };
 const posted = { status: 201, body: {} };
-const summary = (bodies: readonly string[]) => ({ body: `## CodeRuler violations\n\n${bodies.join('\n\n')}\n` });
+const summary = (bodies: readonly string[], signatures: readonly string[] = bodies.map(() => signature)) => ({
+  body: `## CodeRuler violations\n\n${bodies.map((body, index) => `${body}\n\n<!-- coderuler:${signatures[index]} -->`).join('\n\n')}\n`,
+});
+test('global comments carry signature markers and suppress matching findings', async t => {
+  const first = { body, signature, locations: [] };
+  const second = { body: 'changed visible message', signature: `${'e'.repeat(64)}_memory`, locations: [] };
+  await t.test('posts markers and suppresses a matching signature despite changed text', async t => {
+    const repo = repository();
+    const requests = await github(t, [detail, { body: [] }, { body: [] }, detail, posted, detail, { body: [] }, { body: [{ body: `old text\n\n${marker}` }] }, detail]);
+    await actions(repo.env)(repo.cwd, [first]);
+    assert.deepEqual(payload(requests[4]!), summary([body]));
+    await actions(repo.env)(repo.cwd, [{ ...first, body: 'new visible message' }]);
+    assert.equal(requests.length, 9);
+    assert.deepEqual(requests.map(request => request.method), ['GET', 'GET', 'GET', 'GET', 'POST', 'GET', 'GET', 'GET', 'GET']);
+  });
+  await t.test('partial matches suppress only prior signatures', async t => {
+    const repo = repository();
+    const requests = await github(t, [detail, { body: [] }, { body: [{ body: marker }] }, detail, posted]);
+    await actions(repo.env)(repo.cwd, [first, second]);
+    assert.deepEqual(payload(requests[4]!), summary([second.body], [second.signature]));
+  });
+  await t.test('same visible body with distinct signatures remains', async t => {
+    const repo = repository();
+    const other = { ...first, signature: `${'e'.repeat(64)}_memory` };
+    const requests = await github(t, [detail, { body: [] }, { body: [{ body: `old body ${marker}` }] }, detail, posted]);
+    await actions(repo.env)(repo.cwd, [other]);
+    assert.deepEqual(payload(requests[4]!), summary([body], [other.signature]));
+  });
+  await t.test('unmarked existing body does not suppress', async t => {
+    const repo = repository();
+    const requests = await github(t, [detail, { body: [] }, { body: [{ body }] }, detail, posted]);
+    await actions(repo.env)(repo.cwd, [first]);
+    assert.deepEqual(payload(requests[4]!), summary([body]));
+  });
+});
+
+test('global comment pagination, full suppression, and read failures', async t => {
+  await t.test('finds markers on later pages', async t => {
+    const repo = repository();
+    const page = Array.from({ length: 100 }, (_, index) => ({ body: `old ${index}` }));
+    const requests = await github(t, [detail, { body: [] }, { body: page }, { body: [{ body: marker }] }, detail]);
+    await actions(repo.env)(repo.cwd, fallback);
+    assert.deepEqual(requests.map(request => request.path), [
+      '/repos/example/project/pulls/23',
+      '/repos/example/project/pulls/23/files?per_page=100&page=1',
+      '/repos/example/project/issues/23/comments?per_page=100&page=1',
+      '/repos/example/project/issues/23/comments?per_page=100&page=2',
+      '/repos/example/project/pulls/23',
+    ]);
+  });
+  await t.test('fully suppressed fallback posts nothing', async t => {
+    const repo = repository();
+    const requests = await github(t, [detail, { body: [] }, { body: [{ body: marker }] }, detail]);
+    await actions(repo.env)(repo.cwd, fallback);
+    assert.equal(requests.length, 4);
+  });
+  for (const [kind, reply] of [
+    ['malformed', { body: { body: marker } }],
+    ['failed', { status: 403, body: { message: token } }],
+  ] as const) {
+    await t.test(`${kind} issue comment read stops before writing`, async t => {
+      const repo = repository();
+      const requests = await github(t, [detail, { body: [] }, reply]);
+      await assert.rejects(actions(repo.env)(repo.cwd, fallback), error => assertSafeError(error, /GitHub.*(response|403)/i));
+      assert.equal(requests.length, 3);
+      assert.equal(requests.some(request => request.method === 'POST'), false);
+    });
+  }
+});
 
 function repository(origin = 'https://github.com/example/project.git') {
   const sandbox = sandboxes.isolated('repository');
@@ -126,22 +194,23 @@ test('local HTTPS and SSH origins discover one open PR and post only unlocatable
   for (const origin of ['https://github.com/example/project.git', 'git@github.com:example/project.git', 'ssh://git@github.com/example/project.git', 'ssh://git@github.com:22/example/project.git']) {
     await t.test(origin, async t => {
       const repo = repository(origin);
-      const requests = await github(t, [{ body: [{ number: 23 }] }, detail, { body: [] }, detail, posted]);
+      const requests = await github(t, [{ body: [{ number: 23 }] }, detail, { body: [] }, { body: [] }, detail, posted]);
       await createGithubCommenter({ ...repo.env, GITHUB_TOKEN: token })(repo.cwd, fallback);
       assert.deepEqual(requests.map(request => [request.method, request.path]), [
         ['GET', '/repos/example/project/pulls?state=open&head=example%3Afeature%2Fcomment&per_page=2'],
         ['GET', '/repos/example/project/pulls/23'],
         ['GET', '/repos/example/project/pulls/23/files?per_page=100&page=1'],
+        ['GET', '/repos/example/project/issues/23/comments?per_page=100&page=1'],
         ['GET', '/repos/example/project/pulls/23'],
         ['POST', '/repos/example/project/issues/23/comments'],
       ]);
-      assert.deepEqual(payload(requests[4]!), summary([body]));
+      assert.deepEqual(payload(requests[5]!), summary([body]));
       for (const request of requests) {
         assert.equal(request.headers.authorization, `Bearer ${token}`);
         assert.equal(request.headers.accept, 'application/vnd.github+json');
         assert.equal(request.headers['x-github-api-version'], '2022-11-28');
       }
-      assert.equal(requests[4]!.headers['content-type'], 'application/json');
+      assert.equal(requests[5]!.headers['content-type'], 'application/json');
     });
   }
 });
@@ -154,10 +223,10 @@ test('Actions refs and pull_request_target resolve the base PR without local Git
         repository: { full_name: 'wrong/project' },
         pull_request: { number: 41, base: { repo: { full_name: 'base/project' } }, head: { repo: { full_name: 'fork/project' } } },
       }));
-      const requests = await github(t, [detail, { body: [] }, detail, posted]);
+      const requests = await github(t, [detail, { body: [] }, { body: [] }, detail, posted]);
       await createGithubCommenter({ ...sandbox.env, GITHUB_TOKEN: token, GITHUB_REPOSITORY: suffix === 'event' ? 'wrong/project' : 'base/project', GITHUB_REF: suffix === 'event' ? 'refs/heads/main' : `refs/pull/41/${suffix}`, ...(suffix === 'event' ? { GITHUB_EVENT_PATH: event } : {}) })(sandbox.cwd, fallback);
-      assert.deepEqual(requests.map(request => request.path), ['/repos/base/project/pulls/41', '/repos/base/project/pulls/41/files?per_page=100&page=1', '/repos/base/project/pulls/41', '/repos/base/project/issues/41/comments']);
-      assert.deepEqual(payload(requests[3]!), summary([body]));
+      assert.deepEqual(requests.map(request => request.path), ['/repos/base/project/pulls/41', '/repos/base/project/pulls/41/files?per_page=100&page=1', '/repos/base/project/issues/41/comments?per_page=100&page=1', '/repos/base/project/pulls/41', '/repos/base/project/issues/41/comments']);
+      assert.deepEqual(payload(requests[4]!), summary([body]));
     });
   }
 });
@@ -273,26 +342,26 @@ test('multiple hunks, optional header counts and no-newline markers anchor only 
 test('context lines in a hunk never get inline comments', async t => {
   const repo = repository();
   const file = source(repo);
-  const requests = await github(t, [detail, { body: [file] }, threads(), detail, posted, posted]);
+  const requests = await github(t, [detail, { body: [file] }, threads(), { body: [] }, detail, posted, posted]);
   await actions(repo.env)(repo.cwd, [
     { body: 'added line', signature, locations: [{ filepath: 'app.yml', lines: { start: 4, end: 4 } }] },
     { body: 'context line', signature, locations: [{ filepath: 'app.yml', lines: { start: 7, end: 7 } }] },
   ]);
-  assert.deepEqual(payload(requests[4]!), { commit_id: head, event: 'COMMENT', body: 'CodeRuler violations', comments: [inline('app.yml', 4, undefined, 'added line')] });
-  assert.deepEqual(payload(requests[5]!), summary(['context line']));
+  assert.deepEqual(payload(requests[5]!), { commit_id: head, event: 'COMMENT', body: 'CodeRuler violations', comments: [inline('app.yml', 4, undefined, 'added line')] });
+  assert.deepEqual(payload(requests[6]!), summary(['context line']));
 });
 
 test('mixed groups use only explicit usable candidates and fallback never duplicates anchored findings', async t => {
   const repo = repository();
   const file = source(repo);
-  const requests = await github(t, [detail, { body: [file] }, threads(), detail, posted, posted]);
+  const requests = await github(t, [detail, { body: [file] }, threads(), { body: [] }, detail, posted, posted]);
   await actions(repo.env)(repo.cwd, [
     { body: 'folder: selected member', signature, locations: [{ filepath: 'app.yml', lines: { start: 4, end: 4 } }, { filepath: 'missing.yml', lines: { start: 1, end: 1 } }] },
     { body: 'project: no attribution', signature, locations: [] },
     { body: 'scope: no usable hunk', signature, locations: [{ filepath: 'app.yml', lines: { start: 99, end: 100 } }] },
   ]);
-  assert.deepEqual(payload(requests[4]!), { commit_id: head, event: 'COMMENT', body: 'CodeRuler violations', comments: [inline('app.yml', 4, undefined, 'folder: selected member')] });
-  assert.deepEqual(payload(requests[5]!), summary(['project: no attribution', 'scope: no usable hunk']));
+  assert.deepEqual(payload(requests[5]!), { commit_id: head, event: 'COMMENT', body: 'CodeRuler violations', comments: [inline('app.yml', 4, undefined, 'folder: selected member')] });
+  assert.deepEqual(payload(requests[6]!), summary(['project: no attribution', 'scope: no usable hunk']));
 });
 
 test('unmatched source never gets inline coordinates: dirty, unpushed, untracked, absent, outside root', async t => {
@@ -312,11 +381,10 @@ test('unmatched source never gets inline coordinates: dirty, unpushed, untracked
         filepath = '../outside.yml';
         writeFile(join(repo.cwd, filepath), 'one\n');
       }
-      const requests = await github(t, [detail, { body: [{ ...file, filename: kind === 'missing' ? filepath : file.filename }] }, detail, posted]);
+      const requests = await github(t, [detail, { body: [{ ...file, filename: kind === 'missing' ? filepath : file.filename }] }, { body: [] }, detail, posted]);
       await actions(repo.env)(repo.cwd, [{ body, signature, locations: [{ filepath, lines: { start: 1, end: 1 } }] }]);
-      assert.equal(requests.length, 4);
-      assert.equal(requests[3]!.path, '/repos/example/project/issues/23/comments');
-      assert.deepEqual(payload(requests[3]!), summary([body]));
+      assert.equal(requests.length, 5);
+      assert.equal(requests[4]!.path, '/repos/example/project/issues/23/comments');
     });
   }
 });
@@ -329,9 +397,9 @@ test('removed, missing patch, deletion-only, malformed and nonoverlapping hunks 
     await t.test(JSON.stringify(change), async t => {
       const repo = repository();
       const file = source(repo);
-      const requests = await github(t, [detail, { body: [{ ...file, ...change }] }, detail, posted]);
+      const requests = await github(t, [detail, { body: [{ ...file, ...change }] }, { body: [] }, detail, posted]);
       await actions(repo.env)(repo.cwd, [{ body, signature, locations: [{ filepath: 'app.yml', lines: { start: 1, end: 2 } }] }]);
-      assert.equal(requests[3]!.path, '/repos/example/project/issues/23/comments');
+      assert.equal(requests[4]!.path, '/repos/example/project/issues/23/comments');
     });
   }
 });
@@ -354,10 +422,10 @@ test('Actions checkout without usable Git metadata falls back even when a file e
   writeFile(join(sandbox.cwd, 'app.yml'), 'one\n');
   const bytes = Buffer.from('one\n');
   const file = { filename: 'app.yml', status: 'added', sha: createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'), patch: '@@ -0,0 +1 @@\n+one' };
-  const requests = await github(t, [detail, { body: [file] }, detail, posted]);
+  const requests = await github(t, [detail, { body: [file] }, { body: [] }, detail, posted]);
   await actions(sandbox.env)(sandbox.cwd, [{ body, signature, locations: [{ filepath: 'app.yml', lines: { start: 1, end: 1 } }] }]);
-  assert.equal(requests[3]!.path, '/repos/example/project/issues/23/comments');
-  assert.deepEqual(payload(requests[3]!), summary([body]));
+  assert.equal(requests[4]!.path, '/repos/example/project/issues/23/comments');
+  assert.deepEqual(payload(requests[4]!), summary([body]));
 });
 
 test('file pagination finds later files without following arbitrary Link URLs', async t => {
@@ -373,11 +441,12 @@ test('file pagination finds later files without following arbitrary Link URLs', 
 test('pagination stops at GitHub 3000-file cap and unmatched findings fall back', async t => {
   const repo = repository();
   const page = Array.from({ length: 100 }, (_, index) => ({ filename: `other-${index}`, status: 'modified', sha: head }));
-  const requests = await github(t, [detail, ...Array.from({ length: 30 }, () => ({ body: page })), detail, posted]);
+  const requests = await github(t, [detail, ...Array.from({ length: 30 }, () => ({ body: page })), { body: [] }, detail, posted]);
   await actions(repo.env)(repo.cwd, fallback);
-  assert.equal(requests.length, 33);
+  assert.equal(requests.length, 34);
   assert.equal(requests[30]!.path, '/repos/example/project/pulls/23/files?per_page=100&page=30');
-  assert.equal(requests[32]!.method, 'POST');
+  assert.equal(requests[31]!.path, '/repos/example/project/issues/23/comments?per_page=100&page=1');
+  assert.equal(requests[33]!.method, 'POST');
 });
 
 test('inline reviews batch at 100, and distinct findings are not collapsed', async t => {
@@ -395,9 +464,9 @@ test('inline reviews batch at 100, and distinct findings are not collapsed', asy
 test('head movement aborts all posting, including fallback', async t => {
   const repo = repository();
   const file = source(repo);
-  const requests = await github(t, [detail, { body: [file] }, threads(), { body: { head: { sha: 'b'.repeat(40) } } }]);
+  const requests = await github(t, [detail, { body: [file] }, threads(), { body: [] }, { body: { head: { sha: 'b'.repeat(40) } } }]);
   await assert.rejects(actions(repo.env)(repo.cwd, [{ body, signature, locations: [{ filepath: 'app.yml', lines: { start: 4, end: 4 } }] }, ...fallback]), /head.*changed|head.*moved/i);
-  assert.deepEqual(requests.map(request => request.method), ['GET', 'GET', 'POST', 'GET']);
+  assert.deepEqual(requests.map(request => request.method), ['GET', 'GET', 'POST', 'GET', 'GET']);
 });
 
 test('analyzed PR revision rejects stale context anchors and summary findings before planning', async t => {
@@ -421,13 +490,13 @@ test('summary-only planning rechecks the head with and without an analyzed revis
     await t.test(expected ? 'checkout revision' : 'local diff identity', async t => {
       const repo = repository();
       const file = source(repo);
-      const requests = await github(t, [detail, { body: [{ ...file, sha: 'c'.repeat(40) }] }, { body: { head: { sha: 'b'.repeat(40) } } }]);
+      const requests = await github(t, [detail, { body: [{ ...file, sha: 'c'.repeat(40) }] }, { body: [] }, { body: { head: { sha: 'b'.repeat(40) } } }]);
       await assert.rejects(createGithubCommenter({ ...repo.env, GITHUB_TOKEN: token })(repo.cwd, [{
         body,
         signature,
         locations: [{ filepath: 'app.yml', lines: { start: 4, end: 4 } }],
       }], { repository: 'example/project', number: 23, ...(expected ? { head } : {}) }), error => assertSafeError(error, /head.*changed.*planning/i));
-      assert.deepEqual(requests.map(request => request.method), ['GET', 'GET', 'GET']);
+      assert.deepEqual(requests.map(request => request.method), ['GET', 'GET', 'GET', 'GET']);
     });
   }
 });
@@ -476,7 +545,9 @@ test('all HTTP failure stages are safe, do not retry and never replace a failed 
       if (!['discovery', 'head'].includes(stage)) replies.push(detail);
       if (!['discovery', 'head', 'files'].includes(stage)) replies.push({ body: stage === 'fallback' ? [] : [file] });
       if (['recheck', 'review'].includes(stage)) replies.push(threads());
+      if (['recheck', 'review'].includes(stage)) replies.push({ body: [] });
       if (['review', 'fallback'].includes(stage)) replies.push(detail);
+      if (stage === 'fallback') replies.splice(replies.length - 1, 0, { body: [] });
       replies.push({ status: 403, body: { message: `credential ${token} denied` } });
       const requests = await github(t, replies);
       const findings = stage === 'fallback' ? fallback : [{ body, signature, locations: [{ filepath: 'app.yml', lines: { start: 4, end: 4 } }] }, ...fallback];

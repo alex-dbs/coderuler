@@ -96,7 +96,7 @@ interface Review {
   }[];
 }
 
-async function github(context: TestContext, target: Fixture, postStatus = 201, threads: unknown[] = []) {
+async function github(context: TestContext, target: Fixture, postStatus = 201, threads: unknown[] = [], issueComments: { body: string }[] = []) {
   const requests: RequestRecord[] = [];
   const files = ['one', 'two', 'good'].map(name => {
     const filename = `src/${name}.txt`;
@@ -117,9 +117,15 @@ async function github(context: TestContext, target: Fixture, postStatus = 201, t
       response.end(JSON.stringify(files));
     } else if (request.method === 'GET' && url === '/repos/owner/project/pulls/42') {
       response.end(JSON.stringify({ head: { sha: target.head } }));
+    } else if (request.method === 'GET' && url.startsWith('/repos/owner/project/issues/42/comments?')) {
+      const page = Number(new URL(url, 'https://api.github.com').searchParams.get('page') ?? '1');
+      response.end(JSON.stringify(issueComments.slice((page - 1) * 100, page * 100)));
     } else if (request.method === 'POST' && url === '/graphql') {
       response.end(JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes: threads, pageInfo: { hasNextPage: false, endCursor: null } } } } } }));
     } else if (request.method === 'POST' && ['/repos/owner/project/pulls/42/reviews', '/repos/owner/project/issues/42/comments'].includes(url)) {
+      if (postStatus === 201 && url.endsWith('/issues/42/comments')) {
+        issueComments.push(JSON.parse(Buffer.concat(chunks).toString('utf8')) as { body: string });
+      }
       response.statusCode = postStatus;
       response.end(JSON.stringify(postStatus === 201 ? { id: 1 } : { message: `Rejected ${TOKEN} ${API_KEY}` }));
     } else {
@@ -148,6 +154,7 @@ function posts(requests: readonly RequestRecord[]) {
   return requests.filter(request => request.method === 'POST' && request.url !== '/graphql');
 }
 const MARKER = /\n\n<!-- coderuler:[0-9a-f]{64}_[\w-]+ -->$/;
+const SUMMARY_MARKER = /<!-- coderuler:[0-9a-f]{64}_[\w-]+ -->/;
 function review(requests: readonly RequestRecord[]): Review {
   const matching = posts(requests).filter(request => request.url.endsWith('/reviews'));
   assert.equal(matching.length, 1);
@@ -165,8 +172,10 @@ function fallback(requests: readonly RequestRecord[]): string {
   assert.equal(matching.length, 1);
   const payload = JSON.parse(matching[0]!.body) as { body: string };
   assert.deepEqual(Object.keys(payload), ['body']);
-  assert.ok(payload.body.startsWith('## CodeRuler violations\n'));
-  return payload.body;
+  const body = payload.body.replace(/\n\n<!-- coderuler:[0-9a-f]{64}_[\w-]+ -->/g, '');
+  assert.match(payload.body, SUMMARY_MARKER);
+  assert.ok(body.startsWith('## CodeRuler violations\n'));
+  return body;
 }
 
 for (const diff of ['--diff', '--diff-only']) {
@@ -181,6 +190,7 @@ for (const diff of ['--diff', '--diff-only']) {
     assert.equal(lookup.searchParams.get('head'), 'owner:feature/comments');
     assert.equal(posts(requests).length, 1);
     assert.ok(requests.every(request => request.authorization === `Bearer ${TOKEN}`));
+    assert.equal(requests.some(request => request.url.startsWith('/repos/owner/project/issues/42/comments?')), false, 'inline-only runs must not read issue comments');
     assert.equal(requests.filter(request => request.url === '/repos/owner/project/pulls/42').length, 2, 'the PR head must be rechecked before posting');
     const payload = review(requests);
     assert.equal(payload.commit_id, target.head);
@@ -230,6 +240,30 @@ test('repeated runs skip marked threads, resolved or not', async context => {
   assert.equal(third.stderr, '');
   assert.equal(posts(requests).length, 1, 'resolved marked threads must suppress a repeat');
   assert.equal(requests.filter(request => request.url === '/graphql').length, 3);
+});
+
+test('repeated group fallback comments do not post duplicate summaries', async context => {
+  const target = repository('repeated-fallback', { grouped: unlocatedGroup });
+  const requests = await github(context, target);
+  const args = ['--diff', '--base', target.base, '--auto-comment', '--json'];
+
+  const first = await check(target, args);
+  assert.equal(first.status, 1, first.stderr);
+  assert.equal(JSON.parse(first.stdout).reports[0].status, 'violation');
+  const firstPosts = posts(requests);
+  assert.equal(firstPosts.length, 1);
+  assert.equal(firstPosts[0]!.url, '/repos/owner/project/issues/42/comments');
+  assert.equal(firstPosts[0]!.authorization, `Bearer ${TOKEN}`);
+  assert.ok(requests.every(request => request.authorization === `Bearer ${TOKEN}`), 'comment lookup and publication must use the fixture token');
+  const firstBody = (JSON.parse(firstPosts[0]!.body) as { body: string }).body;
+  assert.ok(firstBody.includes('unlocated group rejection'));
+  assert.match(firstBody, SUMMARY_MARKER);
+
+  const second = await check(target, args);
+  assert.equal(second.status, 1, second.stderr);
+  assert.equal(JSON.parse(second.stdout).reports[0].status, 'violation');
+  assert.equal(posts(requests).length, 1, 'the persisted summary marker must suppress a repeat POST');
+  assert.ok(requests.some(request => request.method === 'GET' && request.url.startsWith('/repos/owner/project/issues/42/comments?')));
 });
 
 const CUSTOM = '**Policy** — follow [the guide](https://example.invalid/guide) and keep `snake_case`.\n\n- mention @scope';
