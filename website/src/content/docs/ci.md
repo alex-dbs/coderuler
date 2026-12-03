@@ -99,6 +99,8 @@ Do not switch to a privileged event that executes untrusted PR code merely to ob
 
 CodeRuler posts inline review comments only on added lines. Findings without an added-line anchor go into an ordinary PR comment.
 
+Repeated runs skip findings already marked by CodeRuler in inline or ordinary PR comments. Only new findings are posted.
+
 If the PR head changes during analysis or comment planning, CodeRuler refuses to post stale findings. Re-run against the current head rather than forcing an outdated review.
 
 ## Enable live AI separately

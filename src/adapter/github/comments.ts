@@ -226,6 +226,7 @@ export function createGithubCommenter(
       pull = { repository, number: pullNumber(mapping(pulls[0])?.number) };
     }
     const path = `/repos/${pull.repository}/pulls/${pull.number}`;
+    const issueCommentsPath = `/repos/${pull.repository}/issues/${pull.number}/comments`;
     const readHead = async (): Promise<string> => {
       const sha = mapping(mapping(await json(path))?.head)?.sha;
       if (typeof sha !== 'string' || !/^[a-f0-9]{40}$/.test(sha)) throw new Error('GitHub API returned an invalid pull request head response.');
@@ -253,7 +254,7 @@ export function createGithubCommenter(
     const matched = new Map<string, Promise<PullFile | undefined>>();
     const patches = new Map<string, readonly DiffRun[]>();
     const planned: { readonly marker: string; readonly comment: ReviewComment }[] = [];
-    const fallback: string[] = [];
+    const fallback: ViolationComment[] = [];
     for (const finding of comments) {
       const marker = `<!-- coderuler:${finding.signature} -->`;
       const anchors = new Set<string>();
@@ -279,13 +280,29 @@ export function createGithubCommenter(
         planned.push({ marker, comment: { path: file.filename, body: `${finding.body}\n\n${marker}`, line: end, side: 'RIGHT',
           ...(start < end ? { start_line: start, start_side: 'RIGHT' as const } : {}) } });
       }
-      if (anchors.size === 0) fallback.push(finding.body);
+      if (anchors.size === 0) fallback.push(finding);
     }
 
     const threads = planned.length === 0 ? new Map<string, readonly string[]>() : await threadBodies(request, pull);
     const inline = planned
       .filter(({ marker, comment }) => !threads.get(comment.path)?.some(body => body.includes(marker)))
       .map(({ comment }) => comment);
+
+    let summary: ViolationComment[] = fallback;
+    if (fallback.length > 0) {
+      const existingBodies: string[] = [];
+      for (let page = 1; ; page++) {
+        const entries = await json(`${issueCommentsPath}?per_page=100&page=${page}`);
+        if (!Array.isArray(entries) || entries.length > 100) throw new Error('GitHub API returned an invalid issue comments response.');
+        for (const entry of entries) {
+          const comment = mapping(entry);
+          if (!comment || typeof comment.body !== 'string') throw new Error('GitHub API returned an invalid issue comments response.');
+          existingBodies.push(comment.body);
+        }
+        if (entries.length < 100) break;
+      }
+      summary = fallback.filter(finding => !existingBodies.some(body => body.includes(`<!-- coderuler:${finding.signature} -->`)));
+    }
 
     if (await readHead() !== head) throw new Error('GitHub pull request head changed during comment planning; refusing stale findings.');
     if (inline.length > 0) {
@@ -296,9 +313,9 @@ export function createGithubCommenter(
         await response.body?.cancel().catch(() => undefined);
       }
     }
-    if (fallback.length > 0) {
-      const response = await request(`/repos/${pull.repository}/issues/${pull.number}/comments`, 'POST', {
-        body: `## CodeRuler violations\n\n${fallback.join('\n\n')}\n`,
+    if (summary.length > 0) {
+      const response = await request(issueCommentsPath, 'POST', {
+        body: `## CodeRuler violations\n\n${summary.map(finding => `${finding.body}\n\n<!-- coderuler:${finding.signature} -->`).join('\n\n')}\n`,
       });
       await response.body?.cancel().catch(() => undefined);
     }

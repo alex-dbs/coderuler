@@ -420,6 +420,38 @@ test('URL outside a clone comments on the explicit detached PR despite unrelated
   assertCommentTarget(requests, target);
 });
 
+test('repeated global fallback comments do not post a duplicate PR summary', async context => {
+  let target = fixture(context, 'repeated-global-fallback');
+  target = publish(target, 'main', () => {
+    writeFile(join(target.cwd, '.coderuler/base.rule.ts'), policy('() => pass()'));
+  });
+  writeFile(join(target.home, '.coderuler/global.rule.ts'), policy(
+    `() => violation('Unlocated global rejection')`, '', `group = 'project';`,
+  ));
+  const requests = await interceptGithub(context, target);
+  const args = ['--pr', '42', '--auto-comment'];
+
+  const first = await check(target, args);
+  assert.equal(first.status, 1, first.stderr);
+  assert.ok(JSON.parse(first.stdout).reports.some((report: CheckReportShape) => report.status === 'violation'));
+  const summaryPosts = posts(requests).filter(request => request.url === `/repos/${PR_REPOSITORY}/issues/${PR_NUMBER}/comments`);
+  assert.equal(summaryPosts.length, 1);
+  assert.equal(posts(requests).some(request => request.url.endsWith('/reviews')), false);
+  const publishedBody = (JSON.parse(summaryPosts[0]!.body) as { body: string }).body;
+  assert.ok(publishedBody.includes('Unlocated global rejection'));
+  assert.match(publishedBody, /<!-- coderuler:[0-9a-f]{64}_global -->/);
+
+  const second = await check(target, args);
+  assert.equal(second.status, 1, second.stderr);
+  assert.ok(JSON.parse(second.stdout).reports.some((report: CheckReportShape) => report.status === 'violation'));
+  assert.equal(posts(requests).filter(request => request.url === `/repos/${PR_REPOSITORY}/issues/${PR_NUMBER}/comments`).length, 1);
+  assert.ok(requests.some(request => request.method === 'GET' && request.url.startsWith(`/repos/${PR_REPOSITORY}/issues/${PR_NUMBER}/comments?`)));
+  assert.ok(requests.every(request => request.authorization === `Bearer ${PR_TOKEN}`));
+  assert.ok(requests.filter(request => request.method !== 'POST' || request.url !== '/graphql').every(
+    request => request.url.startsWith(`/repos/${PR_REPOSITORY}/`),
+  ));
+});
+
 test('passing and empty-diff PR checks never post even with --auto-comment', async context => {
   let target = fixture(context, 'no-post');
   target = publish(target, 'feature/pr-fixture', () => {
