@@ -216,6 +216,29 @@ for (const diff of ['--diff', '--diff-only']) {
   });
 }
 
+test('--auto-inline-comment posts inline findings and skips the summary', async context => {
+  const target = repository('inline-only', { scoped: implicit, grouped: unlocatedGroup });
+  const requests = await github(context, target);
+  const result = await check(target, ['--diff', '--base', target.base, '--auto-inline-comment', '--json', '--output-all']);
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.equal(posts(requests).length, 1);
+  assert.deepEqual(review(requests).comments.map(comment => comment.path).sort(), ['src/one.txt', 'src/two.txt']);
+  assert.equal(requests.some(request => request.url.startsWith('/repos/owner/project/issues/42/comments?')), false, 'inline-only runs must not read issue comments');
+  assert.ok(result.stdout.includes('unlocated group rejection'), 'skipped summaries must stay in the check output');
+});
+
+test('--auto-inline-comment posts nothing when every finding is summary-only', async context => {
+  const target = repository('inline-only-fallback', { grouped: unlocatedGroup });
+  const requests = await github(context, target);
+  const result = await check(target, ['--diff', '--base', target.base, '--auto-inline-comment', '--json']);
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.equal(JSON.parse(result.stdout).reports[0].status, 'violation');
+  assert.deepEqual(posts(requests), []);
+  assert.equal(requests.some(request => request.url.startsWith('/repos/owner/project/issues/42/comments?')), false, 'inline-only runs must not read issue comments');
+});
+
 test('repeated runs skip marked threads, resolved or not', async context => {
   const target = repository('repeated');
   const threads: { isResolved: boolean; path: string; comments: { nodes: { body: string }[] } }[] = [];

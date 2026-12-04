@@ -98,6 +98,7 @@ With `--diff --auto-comment` and no explicit `--pr`, CodeRuler first uses `GITHU
 Do not switch to a privileged event that executes untrusted PR code merely to obtain write access. Separate trusted comment handling from untrusted evaluation according to your repository's security model.
 
 CodeRuler posts inline review comments only on added lines. Findings without an added-line anchor go into an ordinary PR comment.
+Use `--auto-inline-comment` to skip that ordinary PR comment. Unanchored findings still appear in the check output, and the run still fails.
 
 Repeated runs skip findings already marked by CodeRuler in inline or ordinary PR comments. Only new findings are posted.
 

@@ -205,8 +205,13 @@ async function threadBodies(
 
 export function createGithubCommenter(
   env: Readonly<Record<string, string | undefined>>,
-): (root: string, comments: readonly ViolationComment[], pullRequest?: PullRequest) => Promise<void> {
-  return async (root, comments, pullRequest) => {
+): (
+  root: string,
+  comments: readonly ViolationComment[],
+  pullRequest?: PullRequest,
+  options?: { readonly inlineOnly?: boolean },
+) => Promise<void> {
+  return async (root, comments, pullRequest, { inlineOnly = false } = {}) => {
     if (comments.length === 0) return;
     const token = env.GITHUB_TOKEN?.trim();
     if (!token) throw new Error('GITHUB_TOKEN is required to comment on a GitHub pull request.');
@@ -288,8 +293,8 @@ export function createGithubCommenter(
       .filter(({ marker, comment }) => !threads.get(comment.path)?.some(body => body.includes(marker)))
       .map(({ comment }) => comment);
 
-    let summary: ViolationComment[] = fallback;
-    if (fallback.length > 0) {
+    let summary: ViolationComment[] = inlineOnly ? [] : fallback;
+    if (summary.length > 0) {
       const existingBodies: string[] = [];
       for (let page = 1; ; page++) {
         const entries = await json(`${issueCommentsPath}?per_page=100&page=${page}`);

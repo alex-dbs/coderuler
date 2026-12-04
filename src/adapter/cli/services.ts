@@ -41,6 +41,7 @@ export interface CheckOptions {
   readonly diffOnly?: boolean;
   readonly pr?: string;
   readonly autoComment?: boolean;
+  readonly autoInlineComment?: boolean;
   readonly base?: string;
   readonly concurrency: number;
   readonly threshold?: number;
@@ -112,6 +113,7 @@ export interface CheckServices extends ExecutionServices {
     root: string,
     comments: readonly ViolationComment[],
     pullRequest?: PullRequest,
+    options?: { readonly inlineOnly?: boolean },
   ) => Promise<void>;
 }
 

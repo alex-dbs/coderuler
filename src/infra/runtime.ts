@@ -104,9 +104,9 @@ export function createServices(
             const { createRuleRepositoryCheckout } = await import('../adapter/git/rules.js');
             return createRuleRepositoryCheckout(env)(selector);
           },
-          async commentOnPullRequest(root, comments, pullRequest) {
+          async commentOnPullRequest(root, comments, pullRequest, options) {
             const { createGithubCommenter } = await import('../adapter/github/comments.js');
-            return createGithubCommenter(env)(root, comments, pullRequest);
+            return createGithubCommenter(env)(root, comments, pullRequest, options);
           },
         };
       },

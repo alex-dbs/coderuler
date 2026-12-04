@@ -90,7 +90,7 @@ Use `--global` or `--directory` if the package belongs to another rule directory
 
 Git is required for `--diff` and `--pr`. Make sure that the selected base ref exists locally for working-tree diffs. In CI, `HEAD` often has no working-tree changes, so choose an explicit fetched comparison base.
 
-`--base` requires diff or PR mode. `--auto-comment` also requires diff or PR mode. Commenting requires a nonblank `GITHUB_TOKEN` with pull-request write permission. `GH_TOKEN` is not an alternative for these code paths.
+`--base` requires diff or PR mode. `--auto-comment` and `--auto-inline-comment` also require diff or PR mode. Commenting requires a nonblank `GITHUB_TOKEN` with pull-request write permission. `GH_TOKEN` is not an alternative for these code paths.
 
 Without explicit `--pr`, comment target discovery needs GitHub event context or one open PR for the current branch and origin. Fork workflows can lack write permission or secrets. Keep offline checks independent of comments.
 
