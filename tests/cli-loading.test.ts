@@ -74,6 +74,21 @@ test('semantic format conflicts are rejected before loading command dependencies
   }
 });
 
+test('comment flags are validated before loading command dependencies', async () => {
+  const cases = [
+    { args: ['check', '--diff', '--auto-comment', '--auto-inline-comment'], expected: '--auto-comment and --auto-inline-comment are mutually exclusive' },
+    { args: ['check', '--auto-inline-comment'], expected: '--auto-inline-comment requires --diff (or --diff-only) or --pr' },
+  ] as const;
+
+  for (const [index, entry] of cases.entries()) {
+    const result = await runUnavailable(entry.args, sandbox.isolated(`comment-flags-${index}`));
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.ok(result.stderr.includes(entry.expected), result.stderr);
+    assert.ok(!result.stderr.includes('unavailable optional dependency'), result.stderr);
+  }
+});
+
 test('local checks do not require AI or dependency-management packages', async () => {
   const target = sandbox.isolated('local-check');
   writeFile(join(target.cwd, 'inputs/a.txt'), 'GOOD');

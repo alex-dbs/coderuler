@@ -184,6 +184,7 @@ export function createProgram(services: CliServices): Command {
     .option('--diff, --diff-only', 'evaluate changed files and affected groups against a Git base')
     .option('--pr <number-or-url>', 'check a GitHub PR in a temporary checkout (implies --diff-only)')
     .option('--auto-comment', 'post GitHub inline violation comments, with a summary fallback (requires --diff or --pr)')
+    .option('--auto-inline-comment', 'post GitHub inline violation comments only, without the summary fallback (requires --diff or --pr)')
     .option('--base <ref>', 'Git base for --diff-only (default: HEAD), or base branch for --pr')
     .option(
       '--concurrency <number>',
@@ -200,8 +201,14 @@ export function createProgram(services: CliServices): Command {
       if (options.base !== undefined && !diffOnly) {
         throw new Error('--base requires --diff-only or --pr');
       }
+      if (options.autoComment === true && options.autoInlineComment === true) {
+        throw new Error('--auto-comment and --auto-inline-comment are mutually exclusive');
+      }
       if (options.autoComment === true && !diffOnly) {
         throw new Error('--auto-comment requires --diff (or --diff-only) or --pr');
+      }
+      if (options.autoInlineComment === true && !diffOnly) {
+        throw new Error('--auto-inline-comment requires --diff (or --diff-only) or --pr');
       }
       const { runCheck } = await import('./commands/check.js');
       const commandServices = await services.load.check(services);

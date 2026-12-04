@@ -83,6 +83,7 @@ The default target is `.`. A file or folder target narrows selection inside the 
 | `--diff`, `--diff-only` | Off | Limit checks to changed files and affected groups |
 | `--pr <number-or-url>` | None | Analyze a GitHub PR in a temporary checkout, implying diff mode |
 | `--auto-comment` | Off | Post GitHub findings when violations exist |
+| `--auto-inline-comment` | Off | Post only inline GitHub findings, without the summary comment |
 | `--base <ref>` | `HEAD` for diff | Set the diff base, or the base branch for a PR |
 | `--concurrency <number>` | `8` | Maximum in-flight selection and evaluation tasks |
 | `--threshold <number>` | Rule/environment | Override the AI decision threshold |
@@ -100,7 +101,7 @@ Tags are space-separated, exact, and case-sensitive. Exclusion takes precedence 
 coderuler check src --tags go security --exclude-tags experimental
 ```
 
-`--json` and `--jsonl` are mutually exclusive. `--base` requires diff mode or `--pr`. `--auto-comment` also requires diff mode or `--pr`.
+`--json` and `--jsonl` are mutually exclusive. `--base` requires diff mode or `--pr`. `--auto-comment` and `--auto-inline-comment` require diff mode or `--pr`, and they cannot be used together.
 
 Concurrency must be a positive safe integer. Threshold must be a decimal between `0` and `1`. AI checks execute live during `check`, without a separate opt-in flag. See [CI and GitHub](/docs/ci/) before using PR checks or comments.
 

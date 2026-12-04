@@ -160,11 +160,12 @@ async function runCheck(
           : renderCheckSummary(reports, context.redact, reportOptions),
     );
     if (countViolations(reports) > 0) {
-      if (options.autoComment === true) {
+      if (options.autoComment === true || options.autoInlineComment === true) {
         await services.commentOnPullRequest(
           root,
           await renderViolationComments(reports, context.redact, rules),
           checkout?.pullRequest,
+          { inlineOnly: options.autoInlineComment === true },
         );
       }
       throw new CliExit(EXIT_VIOLATION);
