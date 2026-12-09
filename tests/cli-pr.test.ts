@@ -554,22 +554,22 @@ test('PR advancement after actual analysis refuses stale inline and fallback fin
   }
 });
 
-function policyLock(version: '1.0.0' | '2.0.0', malicious = false): string {
-  const names = ['fixture-policy', 'fixture-shared', ...(malicious ? ['fixture-install'] : [])];
-  const direct = { 'fixture-policy': version, ...(malicious ? { 'fixture-install': '1.0.0' } : {}) };
+function policyLock(version: '1.0.0' | '2.0.0', extra?: 'fixture-install' | 'fixture-built' | 'fixture-native'): string {
+  const names = ['fixture-policy', 'fixture-shared', ...(extra === undefined ? [] : [extra])];
+  const direct = { 'fixture-policy': version, ...(extra === undefined ? {} : { [extra]: '1.0.0' }) };
   const packages: Record<string, unknown> = {
     '': { name: 'coderuler-rules', version: '1.0.0', dependencies: direct },
   };
   for (const name of names) {
     const artifact = dependencyRegistry.artifacts.find(candidate => candidate.manifest.name === name
-      && candidate.manifest.version === (name === 'fixture-install' ? '1.0.0' : version));
+      && candidate.manifest.version === (name === extra ? '1.0.0' : version));
     assert.ok(artifact);
     packages[`node_modules/${name}`] = {
       version: artifact.manifest.version,
       resolved: artifact.tarball,
       integrity: artifact.integrity,
       ...(artifact.manifest.dependencies === undefined ? {} : { dependencies: artifact.manifest.dependencies }),
-      ...(name === 'fixture-install' ? { hasInstallScript: true } : {}),
+      ...(artifact.manifest.scripts === undefined ? {} : { hasInstallScript: true }),
     };
   }
   return `${JSON.stringify({ name: 'coderuler-rules', version: '1.0.0', lockfileVersion: 3, requires: true, packages }, null, 2)}\n`;
@@ -614,7 +614,7 @@ assert.equal(existsSync(new URL('./package-lock.json', import.meta.url)), false)
     ));
   });
   return publish(target, 'feature/pr-fixture', () => {
-    writeFile(join(target.cwd, '.coderuler/coderuler.lock'), policyLock('2.0.0', true));
+    writeFile(join(target.cwd, '.coderuler/coderuler.lock'), policyLock('2.0.0', 'fixture-install'));
     writeFile(join(target.cwd, 'package.json'), JSON.stringify({
       name: 'untrusted-head',
       dependencies: { 'never-install-head': 'file:missing-head-package' },
@@ -642,11 +642,13 @@ globalThis.fetch = (input, init) => {
   return originalFetch(${JSON.stringify(api.origin)} + url.pathname + url.search, init);
 };
 `);
-  const bin = join(target.root, 'git-only');
+  const bin = join(target.root, 'no-npm');
   if (!existsSync(bin)) {
     mkdirSync(bin);
     const gitPath = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
     symlinkSync(gitPath, join(bin, 'git'));
+    symlinkSync('/bin/sh', join(bin, 'sh'));
+    symlinkSync(process.execPath, join(bin, 'node'));
   }
   const before = callerSnapshot(target);
   const result = await runCli(['check', '--pr', '42', '--json', '--output-all', ...args], target, {
@@ -698,15 +700,51 @@ for (const manifest of ['malformed', 'unrelated'] as const) {
   });
 }
 
-test('invalid base locks, unavailable locked packages and imports fail without global-only fallback or comments', async context => {
-  for (const failure of ['lock', 'offline', 'unsafe', 'import'] as const) {
+test('PR CLI runs committed base postinstall output and ignores head lifecycle packages without npm', async context => {
+  let target = committedDependencies(fixture(context, 'managed-postinstall'));
+  target = publish(target, 'main', () => {
+    writeFile(join(target.cwd, '.coderuler/coderuler.lock'), policyLock('1.0.0', 'fixture-built'));
+    writeFile(join(target.cwd, '.coderuler/base.rule.ts'), policy(
+      `subject => subject.source.includes('BAD') ? violation(message) : pass()`,
+      `import { message } from 'fixture-built';`,
+    ));
+  });
+  for (const mode of ['tarballs', 'offline'] as const) {
+    const result = await checkWithDependencies(context, target, mode);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stderr, '');
+    const reports = parseCheckOutput(result, `committed base postinstall policy ${mode}`);
+    assert.deepEqual(evaluations(reports), [
+      { rule: 'base', filepath: 'src/changed.txt', status: 'violation', message: 'built during install' },
+      { rule: 'global', filepath: 'src/changed.txt', status: 'violation', message: GLOBAL_MESSAGE },
+    ]);
+    assert.equal(existsSync(dirname(reports[0]!.ruleFile)), false, 'temporary base policy and its generated module must be removed together');
+    assert.deepEqual(readdirSync(join(target.root, 'rule-dependency-cache')), ['tarballs']);
+    assert.deepEqual([...result.dependencyRequests].sort((left, right) => left.path.localeCompare(right.path)), mode === 'offline' ? [] : [
+      { kind: 'tarball', path: '/fixture-built/-/fixture-built-1.0.0.tgz' },
+      { kind: 'tarball', path: '/fixture-policy/-/fixture-policy-1.0.0.tgz' },
+      { kind: 'tarball', path: '/fixture-shared/-/fixture-shared-1.0.0.tgz' },
+    ]);
+    assert.deepEqual(posts(result.githubRequests), []);
+    assert.equal(existsSync(join(target.root, 'lifecycle-ran')), false, 'HEAD dependency scripts must never run');
+  }
+});
+
+test('invalid base locks, native artifacts, unavailable locked packages and imports fail without global-only fallback or comments', async context => {
+  const failurePatterns = {
+    lock: /coderuler\.lock|JSON|lock/i,
+    offline: /fixture-policy|fixture-shared|network|cache|request/i,
+    native: /fixture-native|binding\.gyp|native/i,
+    import: /missing-helper|import|resolve/i,
+  };
+  for (const failure of ['lock', 'offline', 'native', 'import'] as const) {
     await context.test(failure, async child => {
       let target = committedDependencies(fixture(child, `managed-${failure}`));
       target = publish(target, 'main', () => {
         if (failure === 'lock') {
           writeFile(join(target.cwd, '.coderuler/coderuler.lock'), '{ invalid rule lock');
-        } else if (failure === 'unsafe') {
-          writeFile(join(target.cwd, '.coderuler/coderuler.lock'), policyLock('1.0.0', true));
+        } else if (failure === 'native') {
+          writeFile(join(target.cwd, '.coderuler/coderuler.lock'), policyLock('1.0.0', 'fixture-native'));
         } else if (failure === 'import') {
           writeFile(join(target.cwd, '.coderuler/base.rule.ts'), policy(
             `() => violation(message)`, `import message from '../policy/missing-helper.ts';`,
@@ -718,14 +756,13 @@ test('invalid base locks, unavailable locked packages and imports fail without g
       const result = await checkWithDependencies(child, target, failure === 'offline' ? 'offline' : 'tarballs', ['--auto-comment']);
       assert.equal(result.status, 2);
       assert.equal(result.stdout, '');
-      assert.match(result.stderr, failure === 'lock' ? /coderuler\.lock|JSON|lock/i
-        : failure === 'offline' ? /fixture-policy|fixture-shared|network|cache|request/i
-          : failure === 'unsafe' ? /fixture-install|install script|lifecycle|unsupported/i : /missing-helper|import|resolve/i);
+      assert.match(result.stderr, failurePatterns[failure]);
       assert.deepEqual(posts(result.githubRequests), []);
       assert.equal(existsSync(join(target.root, 'lifecycle-ran')), false);
       if (failure === 'lock') assert.deepEqual(result.dependencyRequests, []);
+      if (failure === 'native') assert.ok(result.dependencyRequests.some(request => request.path === '/fixture-native/-/fixture-native-1.0.0.tgz'));
       assert.ok(result.dependencyRequests.every(request => !request.path.includes('2.0.0')
-        && (failure === 'unsafe' || !request.path.includes('fixture-install'))));
+        && !request.path.includes('fixture-install')));
     });
   }
 });

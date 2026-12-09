@@ -39,6 +39,15 @@ coderuler deps sync
 
 If the lock is empty, sync removes packages owned by the managed installation. It does not leave the current managed packages unchanged. Commit the lock and run sync after checkout or after a dependency change.
 
+## Install scripts
+
+During `deps add`, `deps sync`, and `check`, CodeRuler runs dependency `preinstall`, `install`, and `postinstall` scripts.
+This happens only when CodeRuler installs a package or restores a missing one. When the managed installation is healthy, rule checks and `deps sync` reuse it without rerunning scripts.
+
+Other package scripts, such as `prepare` and `build`, do not run automatically for registry packages.
+
+Install scripts run with your user permissions. They can access your files, credentials, and network. Only install dependencies you trust.
+
 ## Files on disk
 
 ```text

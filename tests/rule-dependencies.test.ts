@@ -377,18 +377,10 @@ for (const kind of ['git', 'file', 'url', 'alias']) {
   }
 }
 
-for (const name of ['fixture-preinstall', 'fixture-install', 'fixture-postinstall', 'fixture-native', 'fixture-addon', 'fixture-shrinkwrap', 'fixture-bundled', 'fixture-hidden-bundle', 'fixture-mismatch', 'fixture-optional-unsafe-root', 'fixture-omitted-unsafe-root']) {
+for (const name of ['fixture-native', 'fixture-addon', 'fixture-shrinkwrap', 'fixture-bundled', 'fixture-hidden-bundle', 'fixture-mismatch']) {
   test(`rejects unsupported or inconsistent package contents: ${name}`, async context => {
     const target = setup(context);
-    const marker = join(dirname(target.directory), 'lifecycle-executed');
-    const previous = process.env.CR_DEPENDENCY_SCRIPT_MARKER;
-    process.env.CR_DEPENDENCY_SCRIPT_MARKER = marker;
-    context.after(() => {
-      if (previous === undefined) delete process.env.CR_DEPENDENCY_SCRIPT_MARKER;
-      else process.env.CR_DEPENDENCY_SCRIPT_MARKER = previous;
-    });
     await assert.rejects(target.manager.change(target.directory, 'add', [name]));
-    assert.equal(existsSync(marker), false);
     assert.equal(existsSync(join(target.directory, 'coderuler.lock')), false);
     assertNoSharedTrees(target.cacheRoot);
     assert.equal(readdirSync(target.directory).some(name => name.startsWith('.coderuler-deps-stage-')), false);
@@ -410,18 +402,96 @@ test('rejects a hidden bundle even when its files occupy an actual locked nested
 
 test('publisher prepare/build scripts are accepted but never run; empty maps and optional overlap normalize like npm', async context => {
   const target = setup(context);
-  const marker = join(dirname(target.directory), 'publisher-build-executed');
-  const previous = process.env.CR_DEPENDENCY_SCRIPT_MARKER;
-  process.env.CR_DEPENDENCY_SCRIPT_MARKER = marker;
-  context.after(() => {
-    if (previous === undefined) delete process.env.CR_DEPENDENCY_SCRIPT_MARKER;
-    else process.env.CR_DEPENDENCY_SCRIPT_MARKER = previous;
-  });
   const prepared = await target.manager.change(target.directory, 'add', ['fixture-empty', 'fixture-overlap', 'fixture-prepare']);
-  assert.equal(existsSync(marker), false);
   assert.ok(prepared.directory);
+  const buildLog = join(prepared.directory, 'node_modules/fixture-prepare/prepare.log');
+  assert.equal(existsSync(buildLog), false);
   assert.equal(node(readLock(target.directory), 'node_modules/fixture-shared').version, '2.0.0');
   await target.manager.sync(target.directory);
+  assert.equal(existsSync(buildLog), false);
+});
+
+test('runs preinstall, install and postinstall in order and healthy prepare or sync does not rerun them', async context => {
+  const target = setup(context);
+  const prepared = await target.manager.change(target.directory, 'add', ['fixture-lifecycle']);
+  assert.ok(prepared.directory);
+  const log = join(prepared.directory, 'node_modules/fixture-lifecycle/lifecycle.log');
+  const expected = 'preinstall\ninstall\npostinstall\n';
+  assert.equal(readFileSync(log, 'utf8'), expected);
+  const identity = lstatSync(log).ino;
+  const committed = lockBytes(target.directory);
+  target.network('offline');
+  for (const operation of ['prepare', 'sync'] as const) {
+    const reused = await target.manager[operation](target.directory);
+    assert.equal(reused.directory, prepared.directory);
+    assert.equal(lstatSync(log).ino, identity);
+    assert.equal(readFileSync(log, 'utf8'), expected);
+    assert.equal(lockBytes(target.directory), committed);
+  }
+  assert.deepEqual(target.requests, []);
+});
+
+test('missing installations rerun lifecycle scripts during prepare and sync', async context => {
+  const target = setup(context);
+  const prepared = await target.manager.change(target.directory, 'add', ['fixture-lifecycle']);
+  const log = join(prepared.directory, 'node_modules/fixture-lifecycle/lifecycle.log');
+  const expected = 'preinstall\ninstall\npostinstall\n';
+  const committed = lockBytes(target.directory);
+  target.network('offline');
+  for (const operation of ['prepare', 'sync'] as const) {
+    rmSync(join(target.directory, 'node_modules'), { recursive: true });
+    const restored = await target.manager[operation](target.directory);
+    assert.equal(restored.directory, target.directory);
+    assert.equal(readFileSync(log, 'utf8'), expected);
+    assert.equal(lockBytes(target.directory), committed);
+  }
+  assert.deepEqual(target.requests, []);
+});
+
+test('transitive lifecycle scripts run a dependency binary and publish its output', async context => {
+  const target = setup(context);
+  const prepared = await target.manager.change(target.directory, 'add', ['fixture-tool-lifecycle']);
+  assert.ok(prepared.directory);
+  assert.equal(
+    readFileSync(join(prepared.directory, 'node_modules/fixture-tool-lifecycle/tool-output.txt'), 'utf8'),
+    'tool-ran\n',
+  );
+});
+
+test('a failing required lifecycle script preserves the installed tree and committed lock and removes staging', async context => {
+  const target = setup(context);
+  const prepared = await target.manager.change(target.directory, 'add', ['fixture-policy@1.0.0']);
+  const committed = lockBytes(target.directory);
+  await assert.rejects(target.manager.change(target.directory, 'add', ['fixture-failing-install']), error => {
+    if (error === null || typeof error !== 'object' || !('stderr' in error)) throw new Error('install script failure must expose stderr');
+    assert.match(String(error.stderr), /lifecycle-script-failed/);
+    return true;
+  });
+  assert.equal(lockBytes(target.directory), committed);
+  assert.equal(await message(prepared.directory), POLICY_MESSAGE_V1);
+  assert.equal(existsSync(join(target.directory, 'node_modules/fixture-failing-install')), false);
+  assert.equal(readdirSync(target.directory).some(name => name.startsWith('.coderuler-deps-stage-')), false);
+});
+
+test('optional dependencies with lifecycle scripts install and run them', async context => {
+  const target = setup(context);
+  const prepared = await target.manager.change(target.directory, 'add', ['fixture-optional-lifecycle-root']);
+  assert.ok(prepared.directory);
+  const modules = join(prepared.directory, 'node_modules');
+  assert.equal(readFileSync(join(modules, 'fixture-lifecycle/lifecycle.log'), 'utf8'), 'preinstall\ninstall\npostinstall\n');
+  const marker = JSON.parse(readFileSync(join(modules, '.coderuler-install.json'), 'utf8')) as { installedLocations: string[] };
+  assert.deepEqual(marker.installedLocations.toSorted(), ['node_modules/fixture-lifecycle', 'node_modules/fixture-optional-lifecycle-root']);
+});
+
+test('a platform-omitted optional script package is accepted but never installed', async context => {
+  const target = setup(context);
+  const prepared = await target.manager.change(target.directory, 'add', ['fixture-omitted-lifecycle-root']);
+  assert.ok(prepared.directory);
+  const modules = join(prepared.directory, 'node_modules');
+  assert.equal(existsSync(join(modules, 'fixture-omitted-lifecycle')), false);
+  const marker = JSON.parse(readFileSync(join(modules, '.coderuler-install.json'), 'utf8')) as { installedLocations: string[] };
+  assert.deepEqual(marker.installedLocations, ['node_modules/fixture-omitted-lifecycle-root']);
+  assert.ok(node(readLock(target.directory), 'node_modules/fixture-omitted-lifecycle'));
 });
 
 test('an incompatible required child omits its entire optional-only parent branch', async context => {
@@ -599,6 +669,7 @@ const invalidLocks: readonly [string, (lock: RuleLock) => void][] = [
   ['nonexact root version', lock => { node(lock, '').dependencies = { 'fixture-policy': '^1.0.0' }; }],
   ['directory link', lock => { node(lock, 'node_modules/fixture-shared').link = true; }],
   ['bundled node', lock => { node(lock, 'node_modules/fixture-shared').inBundle = true; }],
+  ['package scripts', lock => { node(lock, 'node_modules/fixture-policy').scripts = { install: 'echo lock-injected' }; }],
   ['off-origin URL', lock => { node(lock, 'node_modules/fixture-shared').resolved = 'https://example.invalid/package.tgz'; }],
   ['HTTP URL', lock => { node(lock, 'node_modules/fixture-shared').resolved = 'http://registry.npmjs.org/package.tgz'; }],
   ['credentialed URL', lock => { node(lock, 'node_modules/fixture-shared').resolved = 'https://secret@registry.npmjs.org/package.tgz'; }],

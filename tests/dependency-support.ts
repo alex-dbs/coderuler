@@ -91,10 +91,22 @@ export function fixturePackages(): readonly FixturePackage[] {
   add('fixture-peer-one', { peerDependencies: { 'fixture-shared': '1.0.0' } });
   add('fixture-peer-two', { peerDependencies: { 'fixture-shared': '2.0.0' } });
   const marker = 'require("node:fs").writeFileSync(process.env.CR_DEPENDENCY_SCRIPT_MARKER, "executed")';
-  for (const lifecycle of ['preinstall', 'install', 'postinstall']) {
-    add(`fixture-${lifecycle}`, { scripts: { [lifecycle]: `node -e '${marker}'` } });
-  }
-  add('fixture-prepare', { scripts: { prepare: `node -e '${marker}'`, build: `node -e '${marker}'` } });
+  add('fixture-install', { scripts: { install: `node -e '${marker}'` } });
+  add('fixture-lifecycle', { scripts: {
+    preinstall: "printf 'preinstall\\n' >> lifecycle.log",
+    install: "printf 'install\\n' >> lifecycle.log",
+    postinstall: "printf 'postinstall\\n' >> lifecycle.log",
+  } });
+  add('fixture-prepare', { scripts: {
+    prepare: "printf 'prepare\\n' >> prepare.log",
+    build: "printf 'build\\n' >> prepare.log",
+  } });
+  add('fixture-tool', { bin: { 'fixture-tool': 'cli.sh' } }, { ...emptyModule, 'cli.sh': "#!/bin/sh\nprintf 'tool-ran\\n'\n" });
+  add('fixture-tool-lifecycle', { dependencies: { 'fixture-tool': '1.0.0' }, scripts: { install: 'fixture-tool > tool-output.txt' } });
+  add('fixture-built', { scripts: { postinstall: "printf 'build\\n' >> build.log; printf 'export const message = \"built during install\";\\n' > built.js" } }, {
+    'index.js': "export { message } from './built.js';\n",
+  });
+  add('fixture-failing-install', { scripts: { install: "printf 'lifecycle-script-failed\\n' >&2; exit 7" } });
   add('fixture-native', {}, { ...emptyModule, 'binding.gyp': '{}' });
   add('fixture-addon', {}, { ...emptyModule, 'addon.node': 'not a native binary' });
   add('fixture-shrinkwrap', {}, { ...emptyModule, 'npm-shrinkwrap.json': '{"lockfileVersion":3}' });
@@ -109,9 +121,9 @@ export function fixturePackages(): readonly FixturePackage[] {
     'node_modules/fixture-shared/package.json': JSON.stringify({ name: 'fixture-shared', version: '2.0.0', ...esm }),
     'node_modules/fixture-shared/index.js': 'export const message = "hidden bundled replacement";\n',
   });
-  add('fixture-optional-unsafe-root', { optionalDependencies: { 'fixture-install': '1.0.0' } });
-  add('fixture-omitted-unsafe', { engines: { node: '>=999.0.0' }, scripts: { install: `node -e '${marker}'` } });
-  add('fixture-omitted-unsafe-root', { optionalDependencies: { 'fixture-omitted-unsafe': '1.0.0' } });
+  add('fixture-optional-lifecycle-root', { optionalDependencies: { 'fixture-lifecycle': '1.0.0' } });
+  add('fixture-omitted-lifecycle', { engines: { node: '>=999.0.0' }, scripts: { install: "printf 'install\\n' >> lifecycle.log" } });
+  add('fixture-omitted-lifecycle-root', { optionalDependencies: { 'fixture-omitted-lifecycle': '1.0.0' } });
   const sources = {
     git: 'git+https://github.com/example/forbidden.git',
     file: 'file:../forbidden',

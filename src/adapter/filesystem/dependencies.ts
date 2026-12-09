@@ -153,7 +153,7 @@ function validateLock(text: string, directory: string): Snapshot {
     if (entry.link || entry.inBundle || hasBundledDependencies(entry.bundleDependencies) || hasBundledDependencies(entry.bundledDependencies) || entry.hasShrinkwrap || entry.patched || entry.packageExtensionsApplied || entry.npmExtensionApplied) {
       throw new Error(`${name}: linked, bundled and shrinkwrapped packages are unsupported`);
     }
-    if (entry.hasInstallScript) throw new Error(`${name}: install scripts are unsupported; choose a package without install-time build artifacts`);
+    if (entry.scripts !== undefined) throw new Error(`${name}: lock entries must not contain scripts; lifecycle commands come from the verified package tarball`);
     validateIntegrity(entry.integrity, name);
     validateUrl(entry.resolved, name);
     for (const field of dependencyFields) dependencyMap(entry, field, name);
@@ -251,8 +251,8 @@ export class RegistryHttpsAgent extends Agent {
 const agent = new RegistryHttpsAgent();
 const policy = {
   registry, allowGit: 'none', allowRemote: 'none', allowFile: 'none', allowDirectory: 'none', allowRegistry: 'all',
-  ignoreScripts: true, strictSSL: true, replaceRegistryHost: 'never', agent, proxy: null, noProxy: '*',
-  binLinks: false, audit: false, fund: false, workspacesEnabled: false, lockfileVersion: 3,
+  ignoreScripts: false, dangerouslyAllowAllScripts: true, strictSSL: true, replaceRegistryHost: 'never', agent, proxy: null, noProxy: '*',
+  binLinks: true, audit: false, fund: false, workspacesEnabled: false, lockfileVersion: 3,
 };
 
 function rootPackage(direct: Record<string, string>): Manifest {
@@ -275,7 +275,7 @@ async function inspectArtifacts(directory: string, label: string): Promise<void>
       throw new Error(`${label}: unsupported package artifact node_modules; bundled dependencies are unsupported`);
     }
     if (entry.name === 'binding.gyp' || entry.name.endsWith('.node') || entry.name === 'npm-shrinkwrap.json') {
-      throw new Error(`${label}: unsupported package artifact ${entry.name}; install-time builds, native addons, bundled dependencies and shrinkwraps are unsupported`);
+      throw new Error(`${label}: unsupported package artifact ${entry.name}; native addons and shrinkwraps are unsupported`);
     }
     if (entry.isDirectory()) await inspectArtifacts(path, label);
   }
@@ -293,10 +293,6 @@ async function validateExtracted(directory: string, location: string, locked: Ma
   let raw: Manifest;
   try { raw = object(JSON.parse(await readFile(join(directory, 'package.json'), 'utf8')) as unknown, `${name} package.json`); }
   catch (error) { throw new Error(`${name}: invalid extracted package.json`, { cause: error }); }
-  const scripts = raw.scripts === undefined ? {} : object(raw.scripts, `${name} scripts`);
-  if (['preinstall', 'install', 'postinstall'].some(script => Object.hasOwn(scripts, script))) {
-    throw new Error(`${name}: install scripts are unsupported; choose a package without install-time build artifacts`);
-  }
   if (hasBundledDependencies(raw.bundleDependencies) || hasBundledDependencies(raw.bundledDependencies)) throw new Error(`${name}: bundled dependencies are unsupported`);
   await inspectArtifacts(directory, name);
   // A static import would load package validation tooling for every CLI invocation.
