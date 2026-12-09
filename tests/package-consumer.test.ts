@@ -66,6 +66,7 @@ interface ProbeResult {
   readonly brand: boolean;
   readonly helpers: readonly string[];
   readonly registrations: string;
+  readonly parseAst: string;
 }
 
 interface IdentityResult {
@@ -139,19 +140,26 @@ const internal = 1;
 const TYPED_CONSUMER_SOURCE = `import {
   Rule,
   ai,
+  parseAst,
   pass,
   regex,
   scopes,
   violation,
+  type AstGrepScopeOptions,
   type CheckContext,
   type CheckResult,
   type Grouping,
   type JsonValue,
+  type NapiConfig,
+  type Pos,
   type ProjectContext,
+  type Range,
   type ScopeMatch,
   type ScopeSelector,
   type ScopeSubject,
   type SelectionContext,
+  type SgNode,
+  type SgRoot,
   type SourceFile,
   type Subject,
 } from '@alex-dbs/coderuler';
@@ -240,9 +248,28 @@ export class ServiceTableRule extends Rule {
     return rows.length > 0 ? pass() : violation('service table is empty');
   };
 }
+
+export class GoAstRule extends Rule {
+  files = ['**/*.go'];
+  private readonly selectorOptions: AstGrepScopeOptions = {
+    language: 'go',
+    rule: { kind: 'function_declaration' },
+  };
+  scope = scopes.astGrep(this.selectorOptions);
+
+  check = async (subject: Subject<JsonValue>): Promise<CheckResult> => {
+    if (subject.kind !== 'scope') return pass();
+    const tree: SgRoot = parseAst('go', subject.source);
+    const query: NapiConfig = { rule: { kind: 'function_declaration' } };
+    const fn: SgNode | null = tree.root().find(query);
+    const range: Range | undefined = fn?.range();
+    const start: Pos | undefined = range?.start;
+    return start !== undefined && start.line >= 0 ? pass() : violation('Missing function declaration');
+  };
+}
 `;
 
-const PROBE_SOURCE = `import { Rule, ai, regex, pass, violation, scopes, createAstGrepLanguageRegistrations } from '@alex-dbs/coderuler';
+const PROBE_SOURCE = `import { Rule, ai, regex, pass, violation, scopes, parseAst, createAstGrepLanguageRegistrations } from '@alex-dbs/coderuler';
 const brand = Symbol.for('coderuler.Rule');
 console.log(JSON.stringify({
   resolved: import.meta.resolve('@alex-dbs/coderuler'),
@@ -251,6 +278,7 @@ console.log(JSON.stringify({
   brand: Rule.prototype[brand] === true,
   helpers: [ai, regex, pass, violation].map(value => typeof value),
   registrations: typeof createAstGrepLanguageRegistrations,
+  parseAst: typeof parseAst,
 }));
 `;
 
@@ -901,6 +929,7 @@ test('the installed package is importable through its public entry with no repos
   assert.equal(result.brand, true);
   assert.deepEqual([...result.helpers], ['function', 'function', 'function', 'function']);
   assert.equal(result.registrations, 'function');
+  assert.equal(result.parseAst, 'function');
 
   const appManifest = parseJsonOutput<{ readonly dependencies: Readonly<Record<string, string>> }>(
     await readFile(join(consumer.app, 'package.json'), 'utf8'),
@@ -1165,6 +1194,36 @@ test('the globally installed CLI prefers the project-local SDK and acquires lock
   assert.match(offline.stdout, /2 passed, 0 failed/);
   assert.equal(existsSync(cache), false, 'installed packed CLI loading must not recreate the download cache');
   assert.equal(await readFile(lockPath, 'utf8'), committedLock);
+});
+
+test('a rule loaded by the globally installed CLI parses Go AST nodes via parseAst without rule dependencies', async () => {
+  const app = join(consumer.root, 'global-parse-ast-app');
+  const home = join(consumer.root, 'global-parse-ast-home');
+  await mkdir(join(app, '.coderuler'), { recursive: true });
+  await mkdir(home, { recursive: true });
+  await writeFile(join(app, 'package.json'), '{"name":"global-parse-ast","private":true,"type":"module"}\n');
+  await writeFile(join(app, '.coderuler', 'go-ast.rule.ts'), `import { Rule, parseAst, pass, test, violation } from '@alex-dbs/coderuler';
+
+export default class GoAstCheck extends Rule {
+  files = ['**/*.go'];
+  check = (subject) => {
+    if (subject.kind !== 'scope') return pass();
+    const names = parseAst('go', subject.source)
+      .root()
+      .findAll({ rule: { kind: 'function_declaration' } })
+      .map((node) => node.field('name')?.text());
+    return names.includes('Forbidden') ? violation('Avoid Forbidden') : pass();
+  };
+}
+
+export const tests = [
+  test('allowed function passes').withFiles({ 'main.go': 'package main\\nfunc Allowed() {}\\n' }).passes(),
+  test('forbidden function violates').withFiles({ 'main.go': 'package main\\nfunc Forbidden() {}\\n' }).violates(),
+];
+`);
+  const result = runGlobalCli(['test'], { cwd: app, home });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout, /2 passed, 0 failed/);
 });
 
 test('the packed CLI installs typed rule packages locally, repairs them offline, and leaves application files untouched', async () => {

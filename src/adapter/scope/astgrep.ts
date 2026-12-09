@@ -1,4 +1,4 @@
-import { parse, type NapiConfig, type SgNode } from '@ast-grep/napi';
+import { parse, type NapiConfig, type SgNode, type SgRoot } from '@ast-grep/napi';
 import type { ScopeMatch, ScopeSelector, SourceFile } from '../../app/rule.js';
 import { resolveAstGrepLanguage } from './astgrep-languages.js';
 import { textLineSpan } from './lines.js';
@@ -153,6 +153,16 @@ function compileQuery(
   collectCaptureSpecs([rule, constraints, utils], specs);
   const captureSpecs: readonly CaptureSpec[] = [...specs].map(([name, multiple]) => ({ name, multiple }));
   return { nativeConfig, captureSpecs };
+}
+
+export function parseAst(language: string, source: string): SgRoot {
+  if (typeof language !== 'string' || language === '') {
+    throw new Error('ast-grep language must be a non-empty string');
+  }
+  if (typeof source !== 'string') {
+    throw new Error('ast-grep source must be a string');
+  }
+  return parse(resolveAstGrepLanguage(language), source);
 }
 
 export function astGrep(options: AstGrepScopeOptions): ScopeSelector {
