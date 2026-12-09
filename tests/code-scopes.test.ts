@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { astGrep } from '../dist/adapter/scope/astgrep.js';
+import { astGrep, parseAst } from '../dist/adapter/scope/astgrep.js';
 import {
   createAstGrepLanguageRegistrations,
   resolveAstGrepLanguage,
@@ -605,6 +605,49 @@ console.log(JSON.stringify({ host, diagnostic }));
   assert.match(output.diagnostic.message, /already been called earlier in this process/);
   assert.match(output.diagnostic.message, /createAstGrepLanguageRegistrations/);
   assert.match(output.diagnostic.message, /'go'/);
+});
+
+test('parseAst parses Go code into ast-grep nodes with fields and positions', () => {
+  const root = parseAst('go', GO_SOURCE);
+  const methods = root.root().findAll({ rule: { kind: 'method_declaration' } });
+  assert.deepEqual(methods.map((node) => node.field('name')?.text()), ['Add', 'Remove']);
+  const name = methods[0]?.field('name');
+  assert.ok(name !== null && name !== undefined);
+  assert.equal(name.range().start.line, 14);
+  assert.equal(name.range().start.column, 15);
+  assert.equal(name.range().end.column, 18);
+  const aliasRoot = parseAst('golang', GO_SOURCE);
+  assert.equal(aliasRoot.root().kind(), root.root().kind());
+});
+
+test('parseAst parses every catalog language and alias', () => {
+  for (const language of [...NATIVE_LANGUAGES, ...PACKAGED_LANGUAGES]) {
+    const tree = parseAst(language, 'x');
+    assert.equal(tree.root().text(), 'x', language);
+  }
+  for (const [alias, canonical] of LANGUAGE_ALIASES) {
+    assert.equal(parseAst(alias, 'x').root().kind(), parseAst(canonical, 'x').root().kind(), alias);
+  }
+  assert.equal(parseAst('Go', 'package p\n').root().kind(), 'source_file');
+});
+
+test('parseAst rejects invalid language or source arguments', () => {
+  assert.equal(
+    caughtError(() => parseAst('', 'x')).message,
+    'ast-grep language must be a non-empty string',
+  );
+  assert.equal(
+    caughtError(() => parseAst(5 as unknown as string, 'x')).message,
+    'ast-grep language must be a non-empty string',
+  );
+  assert.equal(
+    caughtError(() => parseAst('go', null as unknown as string)).message,
+    'ast-grep source must be a string',
+  );
+  assert.match(
+    caughtError(() => parseAst('not-a-language', 'x')).message,
+    /not-a-language is not supported/,
+  );
 });
 
 const PROTO_MULTI = `syntax = "proto3";

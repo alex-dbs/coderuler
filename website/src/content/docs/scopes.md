@@ -170,6 +170,20 @@ scope = scopes.astGrep({
 
 Use the official [query reference](https://ast-grep.github.io/reference/rule) and [playground](https://ast-grep.github.io/playground.html) for node kinds and patterns. Relational queries use immediate neighbors by default. Add `stopBy: 'end'` when a search must reach deeper nodes.
 
+### Parsing an AST directly
+
+Use `parseAst(language, source)` when a rule needs direct access to syntax nodes, child fields, or exact positions. It uses the same bundled languages and aliases as `scopes.astGrep` and returns an ast-grep `SgRoot`.
+
+```ts
+import { parseAst, type SgNode } from '@alex-dbs/coderuler';
+
+const root = parseAst('go', source).root();
+const calls: SgNode[] = root.findAll({ rule: { kind: 'call_expression' } });
+const start = calls[0]?.range().start; // 0-based line, UTF-16 column, and index
+```
+
+Add `1` to `start.line` and `start.column` when passing a position to `context.goLsp`, `context.rubyLsp`, or `context.typescriptLsp`.
+
 ## Structured path rules
 
 JSON, YAML, and Protobuf paths use nonempty, `$`-rooted JSONPath. Executable expressions are rejected. Evaluation errors propagate instead of becoming empty results.

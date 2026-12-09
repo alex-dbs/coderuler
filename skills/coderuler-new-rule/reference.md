@@ -55,7 +55,7 @@ Use `scopes.astGrep` to select code by syntax. The [official ast-grep documentat
 - For patterns and captures, read [pattern syntax](https://ast-grep.github.io/guide/pattern-syntax). `$NAME` matches one node, and `$$$ARGS` matches zero or more nodes.
 - For node kinds, relations, and logical composition, read the [rule object reference](https://ast-grep.github.io/reference/rule).
 - For unfamiliar syntax, use the [playground](https://ast-grep.github.io/playground.html) to inspect node kinds and try the query against realistic code.
-- For custom node traversal beyond built-in selection, read the [JavaScript API](https://ast-grep.github.io/guide/api-usage/js-api).
+- For custom node traversal beyond built-in selection, call `parseAst(language, source)` from `@alex-dbs/coderuler` and read the [JavaScript API](https://ast-grep.github.io/guide/api-usage/js-api). It resolves the same bundled languages and aliases as `scopes.astGrep` and returns an `SgRoot` (`range()` positions are 0-based; add `1` for LSP calls).
 
 Choose the source language, then start with a `pattern` or `kind`. Add `has`/`inside` for structural context and `all`/`any`/`not` for composition. Relational searches default to immediate neighbors. Use `stopBy: 'end'` when the search must reach deeper descendants or ancestors.
 

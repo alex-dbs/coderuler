@@ -71,7 +71,7 @@ export type {
   RunEvent,
 } from './app/ports.js';
 
-import { astGrep } from './adapter/scope/astgrep.js';
+import { astGrep, parseAst } from './adapter/scope/astgrep.js';
 import { csv } from './adapter/scope/csv.js';
 import { file } from './adapter/scope/file.js';
 import { json } from './adapter/scope/json.js';
@@ -79,5 +79,8 @@ import { protobuf } from './adapter/scope/protobuf.js';
 import { yaml } from './adapter/scope/yaml.js';
 
 export { createAstGrepLanguageRegistrations } from './adapter/scope/astgrep-languages.js';
+export { parseAst };
+export type { AstGrepScopeOptions } from './adapter/scope/astgrep.js';
+export type { Edit, NapiConfig, Pos, Range, SgNode, SgRoot } from '@ast-grep/napi';
 
 export const scopes = { file, json, yaml, csv, astGrep, protobuf };
