@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import nock from 'nock';
-import { create } from 'tar';
+import { createSync } from 'tar';
 
 export const REGISTRY = 'https://registry.npmjs.org';
 export const POLICY_MESSAGE_V1 = 'Fixture policy 1: shared dependency 1';
@@ -144,7 +144,7 @@ export function createDependencyFixture(directory: string, definitions: readonly
       writeFileSync(target, source);
     }
     const archive = join(directory, `artifact-${index}.tgz`);
-    create({ cwd: root, file: archive, sync: true, gzip: true, portable: true, mtime: new Date(0) }, ['package']);
+    createSync({ cwd: root, file: archive, gzip: true, portable: true, mtime: new Date(0) }, ['package']);
     const bytes = readFileSync(archive);
     const basename = definition.manifest.name.split('/').at(-1);
     const artifact: RegistryArtifact = {
