@@ -84,7 +84,7 @@ A probability equal to the threshold violates. Only a strictly greater probabili
 
 Declare supported public npm dependencies with `coderuler deps add <package>`. After checkout or lock changes, run `coderuler deps sync`. Do not assume application-installed packages are declared rule dependencies.
 
-Use `--global` or `--directory` if the package belongs to another rule directory. The manager rejects unsupported package sources, install scripts, native add-ons, and graph or integrity mismatches. Fix the package declaration or restore the committed lock rather than editing the installed tree.
+Use `--global` or `--directory` if the package belongs to another rule directory. The manager rejects unsupported package sources, native add-ons, and graph or integrity mismatches. It runs `preinstall`, `install`, and `postinstall` scripts from dependencies that it installs. Fix the package declaration or restore the committed lock rather than editing the installed tree. See [rule dependencies](/docs/dependencies/) for details.
 
 ## Diff or GitHub comments fail
 

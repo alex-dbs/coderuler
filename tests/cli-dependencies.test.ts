@@ -135,6 +135,37 @@ ${join(consumer.cwd, '.coderuler/coderuler.lock')}
   assertPolicy(await cli(consumer, ['check', '--json']), POLICY_MESSAGE_V1);
 });
 
+test('deps add and sync run lifecycle build output consumed by a policy import', async () => {
+  const consumer = target('lifecycle-build');
+  writeFile(join(consumer.cwd, '.coderuler/policy.rule.ts'), `import { Rule, pass, violation } from '@alex-dbs/coderuler';
+import { message } from 'fixture-built';
+export default class Policy extends Rule {
+  files = ['inputs/*.txt'];
+  check = subject => subject.source.includes('BAD') ? violation(message) : pass();
+}
+`);
+  writeFile(join(consumer.cwd, 'inputs/working.txt'), 'BAD');
+  // Lifecycle scripts need a real shell and tools, unlike the npm-free default CLI PATH.
+  const shellPath = process.env.PATH ?? '/bin:/usr/bin';
+  const built = join(consumer.cwd, '.coderuler/node_modules/fixture-built');
+  const added = await cli(consumer, ['deps', 'add', 'fixture-built@1.0.0'], 'all', { PATH: shellPath });
+  assert.equal(added.status, 0, added.stderr);
+  assert.equal(readFileSync(join(built, 'built.js'), 'utf8'), 'export const message = "built during install";\n');
+  assert.equal(readFileSync(join(built, 'build.log'), 'utf8'), 'build\n');
+  assertPolicy(await cli(consumer, ['check', '--json'], 'offline'), 'built during install');
+  const committed = lock(consumer);
+  const synced = await cli(consumer, ['deps', 'sync'], 'offline');
+  assert.equal(synced.status, 0, synced.stderr);
+  assert.equal(synced.stderr, '');
+  assert.equal(readFileSync(join(built, 'build.log'), 'utf8'), 'build\n');
+  assert.equal(lock(consumer), committed);
+  rmSync(built, { recursive: true });
+  const restored = await cli(consumer, ['deps', 'sync'], 'offline', { PATH: shellPath });
+  assert.equal(restored.status, 0, restored.stderr);
+  assert.equal(readFileSync(join(built, 'build.log'), 'utf8'), 'build\n');
+  assertPolicy(await cli(consumer, ['check', '--json'], 'offline'), 'built during install');
+});
+
 test('intact copied rules and lock replay tarballs, then check and concurrent inline workers run entirely offline', async () => {
   const original = target('copy-origin');
   const rule = policy(original);

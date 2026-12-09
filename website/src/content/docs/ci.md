@@ -19,6 +19,8 @@ npm install -g @alex-dbs/coderuler
 
 Commit your rules and any `.coderuler/coderuler.lock`. If your rules use managed npm packages, run `coderuler deps sync` before the check.
 
+Dependency installs and missing-package restoration run install scripts covered in [Install scripts](/docs/dependencies/#install-scripts).
+
 ## Run rules in GitHub Actions
 
 Save this workflow under `.github/workflows/coderuler.yml` in your project:
@@ -76,7 +78,7 @@ coderuler check . --pr 123 --base main
 
 PR mode fetches the head and selected or default base branch into temporary checkouts. It compares the head with their merge base and uses rules from the base branch. `--pr` implies diff mode.
 
-This means a proposed rule change is not automatically used as the trusted PR policy. Test proposed rule edits separately in a job with appropriate permissions. CodeRuler cleans up the temporary checkout after the command.
+This means a proposed rule change is not automatically used as the trusted PR policy. Dependencies and their install scripts come from the selected base policy and lock, not from the proposed HEAD dependency lock. Test proposed rule edits separately in a job with appropriate permissions. CodeRuler cleans up the temporary checkout after the command.
 
 Normal PR discovery also includes home rules. An explicit `--rules` path replaces discovery, so review that selection rather than assuming base-branch rules always apply.
 
