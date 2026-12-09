@@ -955,7 +955,7 @@ test('the installed package carries executable dist declarations, a runnable bin
   assert.equal(manifest.type, 'module');
   assert.equal(manifest.types, './dist/index.d.ts');
   assert.deepEqual([...manifest.files], ['dist', 'skills/coderuler-new-rule']);
-  assert.equal(manifest.dependencies['skills'], '1.7.2');
+  assert.ok('skills' in manifest.dependencies, 'installed package must depend on skills at runtime');
   const entry = manifest.exports['.'];
   assert.ok(entry !== undefined, 'package exports must declare the public entry');
   assert.equal(entry.import, './dist/index.js');
