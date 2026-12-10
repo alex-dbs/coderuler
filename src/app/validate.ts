@@ -79,6 +79,10 @@ export function validateRule(value: unknown, ruleFile: string): Rule<unknown> {
   if (!isRecord(value)) invalid(at, 'expected a rule object');
 
   if (typeof value['enabled'] !== 'boolean') invalid(at, 'enabled must be a boolean');
+  const ignoreDiff = value['ignoreDiff'];
+  if (ignoreDiff !== undefined && typeof ignoreDiff !== 'boolean') {
+    invalid(at, 'ignoreDiff must be a boolean');
+  }
   if (!isStringList(value['files'], false)) {
     invalid(at, 'files must be a non-empty array of non-empty glob strings');
   }

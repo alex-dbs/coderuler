@@ -26,6 +26,7 @@ A shared Git repository is a good way to distribute company-wide rules across pr
 | Member | Default | Purpose |
 | --- | --- | --- |
 | `enabled: boolean` | `true` | Disable evaluation without bypassing structural validation |
+| `ignoreDiff: boolean` | `false` | Bypass `--diff` and `--pr` filtering to evaluate all matching code |
 | `files: readonly string[]` | `['**/*']` | Nonempty root-relative glob list |
 | `exclude: readonly string[]` | `[]` | Remove matching paths, even if included by `files` |
 | `tags?: readonly string[]` | Absent | Labels used by `check --tags` and `--exclude-tags` |
@@ -110,5 +111,7 @@ Group checks receive `subject.kind === 'group'` and `subject.members`. One group
 `comment` can be a nonblank Markdown string or a callback. The callback receives the evaluated subject and normalized check result. It returns a string or a promise for a string, and runs once for each violating evaluation. A normal function receives the rule instance as `this`.
 
 The comment replaces the generated finding body during `check --diff --auto-comment` or `check --pr ... --auto-comment`. It does not change decisions or inline locations. Omit it to keep generated text. CodeRuler strips terminal controls and redacts credentials from comments.
+
+Inline PR comments use `comment` verbatim. Global PR comments, which cover findings without an added line in the diff, also include the rule name and file/line locations. When line locations are absent, they add a collapsible `<details>` block with the scope or group members instead.
 
 The class contracts are defined in [rule.ts](https://github.com/alex-dbs/coderuler/blob/main/src/app/rule.ts). The [CLI reference](/docs/cli/) lists command-level options.

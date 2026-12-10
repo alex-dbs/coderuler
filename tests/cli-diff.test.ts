@@ -750,3 +750,46 @@ export default class Explicit extends Rule {
   }]);
   skipped(await check(target, '--rules', ruleFile, '--diff-only'), ['explicit']);
 });
+
+test('ignoreDiff rules evaluate unchanged files during diff checks while default rules stay diff-scoped', async () => {
+  const target = repository('ignore-diff');
+  rule(target, 'all', 'ignoreDiff = true;');
+  rule(target, 'local');
+  files(target, { 'src/unchanged.txt': 'BAD unchanged\n', 'src/changed.txt': 'clean before\n' });
+  commit(target);
+  files(target, { 'src/changed.txt': 'clean after\n' });
+
+  const diff = await runCli(['check', '--diff-only', '--json', '--output-all'], target);
+  assert.equal(diff.status, 1, diff.stderr);
+  const reports = parseCheckOutput(diff, 'ignoreDiff diff');
+  assert.deepEqual(reports.map(({ name, status }) => ({ name, status })), [
+    { name: 'all', status: 'violation' },
+    { name: 'local', status: 'pass' },
+  ]);
+  assert.deepEqual(scopes([reports[0]!]), [
+    { filepath: 'src/changed.txt', source: 'clean after\n', status: 'pass' },
+    { filepath: 'src/unchanged.txt', source: 'BAD unchanged\n', status: 'violation' },
+  ]);
+  assert.deepEqual(scopes([reports[1]!]), [
+    { filepath: 'src/changed.txt', source: 'clean after\n', status: 'pass' },
+  ]);
+});
+
+test('ignoreDiff rules still evaluate when the working tree matches the base', async () => {
+  const target = repository('ignore-diff-empty');
+  rule(target, 'all', 'ignoreDiff = true;');
+  rule(target, 'local');
+  files(target, { 'src/a.txt': 'BAD unchanged\n' });
+  commit(target);
+
+  const diff = await runCli(['check', '--diff-only', '--json', '--output-all'], target);
+  assert.equal(diff.status, 1, diff.stderr);
+  const reports = parseCheckOutput(diff, 'empty diff ignoreDiff');
+  assert.deepEqual(reports.map(({ name, status }) => ({ name, status })), [
+    { name: 'all', status: 'violation' },
+    { name: 'local', status: 'skipped' },
+  ]);
+  assert.deepEqual(scopes([reports[0]!]), [
+    { filepath: 'src/a.txt', source: 'BAD unchanged\n', status: 'violation' },
+  ]);
+});

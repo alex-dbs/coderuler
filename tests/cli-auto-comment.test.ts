@@ -354,7 +354,10 @@ test('rules without a comment keep the generated body alongside commented rules'
   }
 });
 
-test('a commented group rule uses the comment as the whole fallback finding', async context => {
+const FOLDER_DETAILS = '<details>\n<summary>Scope: group folder src (3 scopes)</summary>\n\n'
+  + '- src/good\\.txt:2\\-3 ($)\n- src/one\\.txt:2\\-3 ($)\n- src/two\\.txt:2\\-3 ($)\n\n</details>';
+
+test('a commented group rule appends member scope details to the fallback finding', async context => {
   const target = repository('custom-fallback', {
     grouped: scoped(`() => violation('group rejection')`, `group = 'folder'; comment = ${JSON.stringify(CUSTOM)};`),
   });
@@ -362,10 +365,11 @@ test('a commented group rule uses the comment as the whole fallback finding', as
   const result = await check(target, ['--diff', '--base', target.base, '--auto-comment']);
   assert.equal(result.status, 1, result.stderr);
   assert.equal(posts(requests).length, 1);
-  assert.equal(fallback(requests), `## CodeRuler violations\n\n${CUSTOM}\n`);
+  assert.equal(fallback(requests),
+    `## CodeRuler violations\n\n- **grouped** — group folder src \\(3 scopes\\)\n\n${CUSTOM}\n\n${FOLDER_DETAILS}\n`);
 });
 
-test('an async group callback uses group metadata for the fallback finding', async context => {
+test('an async group callback appends member scope details to the fallback finding', async context => {
   const target = repository('custom-async-fallback', {
     grouped: scoped(`() => violation('group rejection')`, `group = 'folder'; comment = async function (subject, result) {
       if (result.status !== 'violation' || subject.kind !== 'group') throw new Error('comment called for a non-group violation');
@@ -378,7 +382,59 @@ test('an async group callback uses group metadata for the fallback finding', asy
   assert.equal(result.status, 1, result.stderr);
   assert.equal(result.stderr, '');
   assert.equal(posts(requests).length, 1);
-  assert.equal(fallback(requests), '## CodeRuler violations\n\n**folder src**: group rejection\n');
+  assert.equal(fallback(requests),
+    '## CodeRuler violations\n\n- **grouped** — group folder src \\(3 scopes\\)\n\n'
+    + `**folder src**: group rejection\n\n${FOLDER_DETAILS}\n`);
+});
+
+test('ignoreDiff rules post inline comments for changed files and global fallbacks for unchanged ones', async context => {
+  const target = repository('ignore-diff-fallback', {
+    policy: scoped(
+      `subject => ['src/one.txt', 'src/two.txt'].includes(subject.filepath) ? violation('unchanged file rejection') : pass()`,
+      `ignoreDiff = true; comment = ${JSON.stringify(CUSTOM)};`,
+    ),
+  }, false);
+  writeFile(join(target.cwd, 'src/one.txt'), 'HEADER\nBAD SOURCE-SECRET\nBAD SOURCE-SECRET\nFOOTER\n');
+  git(target, 'add', '--all');
+  git(target, 'commit', '-m', 'PR changes');
+  const fixture = { ...target, head: git(target, 'rev-parse', 'HEAD') };
+  const requests = await github(context, fixture);
+  const result = await check(fixture, ['--diff', '--base', fixture.base, '--auto-comment']);
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.deepEqual(posts(requests).map(request => request.url), [
+    '/repos/owner/project/pulls/42/reviews',
+    '/repos/owner/project/issues/42/comments',
+  ]);
+  assert.deepEqual(review(requests).comments.map(({ path, body, line, start_line }) => ({ path, body, line, start_line })), [
+    { path: 'src/one.txt', body: CUSTOM, line: 3, start_line: 2 },
+  ]);
+  const body = fallback(requests);
+  assert.equal(body, `## CodeRuler violations\n\n- **policy** — src/two\\.txt:2\\-3\n\n${CUSTOM}\n`);
+  assert.equal(body.includes('<details>'), false);
+});
+
+test('a line-less custom scope falls back to a global comment with redacted source details', async context => {
+  const token = 'supersecretgithubtoken';
+  const lineLess = scoped(
+    `() => violation('line-less rejection')`,
+    `comment = ${JSON.stringify(CUSTOM)};`,
+  ).replace(', lines: { start: 2, end: 3 }', '');
+  const target = repository('line-less-fallback', { scoped: lineLess }, false);
+  writeFile(join(target.cwd, 'src/one.txt'), `HEADER\nGOOD ${token} SOURCE-SECRET\nGOOD\nFOOTER\n`);
+  git(target, 'add', '--all');
+  git(target, 'commit', '-m', 'PR changes');
+  const fixture = { ...target, head: git(target, 'rev-parse', 'HEAD') };
+  const requests = await github(context, fixture);
+  const result = await check(fixture, ['--diff', '--base', fixture.base, '--auto-comment'], { GITHUB_TOKEN: token });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.deepEqual(posts(requests).map(request => request.url), ['/repos/owner/project/issues/42/comments']);
+  const fence = ['```', 'HEADER', 'GOOD [REDACTED] SOURCE-SECRET', 'GOOD', 'FOOTER', '```'].join('\n');
+  assert.equal(fallback(requests),
+    '## CodeRuler violations\n\n- **scoped** — scope src/one\\.txt ($)\n\n'
+    + `${CUSTOM}\n\n<details>\n<summary>Scope: src/one.txt ($)</summary>\n\n${fence}\n\n</details>\n`);
+  for (const request of posts(requests)) assert.equal(request.body.includes(token), false);
 });
 
 for (const kind of ['sync-throw', 'async-rejection'] as const) {
