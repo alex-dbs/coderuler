@@ -13,7 +13,14 @@ import type {
   VerificationMetrics,
 } from '../../app/ports.js';
 import type { RuleTestResult } from '../../app/rule-tests.js';
-import type { AiUsage, JsonValue, ScopeSubject, Subject } from '../../app/rule.js';
+import type {
+  AiUsage,
+  CheckResult,
+  JsonValue,
+  ScopeSubject,
+  Subject,
+  ViolationLocation,
+} from '../../app/rule.js';
 import { addUsage } from '../../app/usage.js';
 import type { ViolationComment } from '../../app/violation-comments.js';
 import type { SuppressedLocation } from '../../app/suppressions.js';
@@ -693,6 +700,132 @@ function violationSignature(rule: string, subject: Subject): string {
   return `${createHash('sha256').update(JSON.stringify(evaluated)).digest('hex')}_${rule}`;
 }
 
+const MAX_DETAIL_SCOPES = 100;
+const DETAIL_CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+const BACKTICK_RUNS = /`+/g;
+
+interface CommentFormatters {
+  readonly safe: (text: string) => string;
+  readonly summary: (text: string) => string;
+  readonly location: (value: ViolationLocation) => string;
+  readonly source: (source: string) => string;
+}
+
+interface GlobalBodyInput {
+  readonly name: string;
+  readonly subject: Subject;
+  readonly result: CheckResult;
+  readonly body: string;
+  readonly locations: ViolationComment['locations'];
+  readonly overridden: boolean;
+  readonly formatter: CommentFormatters;
+}
+
+function escapeCommentHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/@/g, '&#64;');
+}
+
+function sourceFence(source: string, redact: TextRedactor): string {
+  const text = redact(stripVTControlCharacters(source.replace(/\r\n?/g, '\n')))
+    .replace(DETAIL_CONTROL_CHARACTERS, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  if (text === '') return '(empty)';
+  let longest = 0;
+  for (const match of text.matchAll(BACKTICK_RUNS)) longest = Math.max(longest, match[0].length);
+  const fence = '`'.repeat(Math.max(3, longest + 1));
+  return `${fence}\n${text.endsWith('\n') ? text : `${text}\n`}${fence}`;
+}
+
+function createCommentFormatters(redact: TextRedactor): CommentFormatters {
+  const escaped = (text: string): string => escapeText(redact(stripVTControlCharacters(text)));
+  const safe = (text: string): string => escapeCommentHtml(
+    escaped(text).replace(/[\\`*_{}\[\]()#+\-.!|~]/g, '\\$&'),
+  );
+  return {
+    safe,
+    summary: text => escapeCommentHtml(escaped(text)),
+    location: value => safe(
+      value.lines === undefined
+        ? value.filepath
+        : `${value.filepath}:${value.lines.start}-${value.lines.end}`,
+    ),
+    source: source => sourceFence(source, redact),
+  };
+}
+
+function memberLines(members: readonly ScopeSubject[], formatter: CommentFormatters): string[] {
+  const lines = members.slice(0, MAX_DETAIL_SCOPES).map(
+    member => `- ${formatter.location(member)} (${formatter.safe(member.id)})`,
+  );
+  const hidden = members.length - MAX_DETAIL_SCOPES;
+  if (hidden > 0) lines.push(`- ... and ${hidden} more ${hidden === 1 ? 'scope' : 'scopes'}`);
+  if (lines.length === 0) lines.push('- (no scopes)');
+  return lines;
+}
+
+function detailsSection(subject: Subject, formatter: CommentFormatters): string {
+  const summary = subject.kind === 'scope'
+    ? `Scope: ${formatter.summary(subject.filepath)} (${formatter.summary(subject.id)})`
+    : `Scope: group ${formatter.summary(subject.group.type)} ${formatter.summary(subject.group.path)} (${subject.members.length} ${subject.members.length === 1 ? 'scope' : 'scopes'})`;
+  const content = subject.kind === 'scope'
+    ? formatter.source(subject.source)
+    : memberLines(subject.members, formatter).join('\n');
+  return `<details>\n<summary>${summary}</summary>\n\n${content}\n\n</details>`;
+}
+
+function headingLines(
+  name: string,
+  subject: Subject,
+  result: CheckResult,
+  formatter: CommentFormatters,
+): string[] {
+  const label = subject.kind === 'scope'
+    ? `scope ${formatter.location(subject)} (${formatter.safe(subject.id)})`
+    : formatter.safe(`group ${subject.group.type} ${subject.group.path} (${subject.members.length} scopes)`);
+  const lines = [`- **${formatter.safe(name)}** — ${label}`];
+  if (result.locations !== undefined) lines.push(...locationLines(result.locations, formatter));
+  return lines;
+}
+
+function locationLines(
+  entries: readonly ViolationLocation[],
+  formatter: CommentFormatters,
+): string[] {
+  return entries.map(entry => {
+    const scope = entry.scopeId === undefined ? '' : ` (scope ${formatter.safe(entry.scopeId)})`;
+    return `  - Location: ${formatter.location(entry)}${scope}`;
+  });
+}
+
+function locatedHeader(
+  input: GlobalBodyInput,
+  entries: readonly ViolationLocation[],
+): string {
+  const { name, subject, formatter } = input;
+  if (entries.length !== 1) {
+    return [`- **${formatter.safe(name)}**`, ...locationLines(entries, formatter)].join('\n');
+  }
+  const entry = entries[0]!;
+  const scope = entry.scopeId !== undefined && subject.kind === 'group' ? ` (scope ${formatter.safe(entry.scopeId)})` : '';
+  return `- **${formatter.safe(name)}** — ${formatter.location(entry)}${scope}`;
+}
+
+function violationGlobalBody(input: GlobalBodyInput): string {
+  const { name, subject, result, body, locations, overridden, formatter } = input;
+  const content = body.trimEnd();
+  let top = content;
+  if (overridden) {
+    const header = locations.length > 0
+      ? locatedHeader(input, result.locations ?? locations)
+      : headingLines(name, subject, result, formatter).join('\n');
+    top = `${header}\n\n${content}`;
+  }
+  return locations.length > 0 ? top : `${top}\n\n${detailsSection(subject, formatter)}`;
+}
+
 export async function renderViolationComments(
   reports: readonly RuleReport[],
   redact: TextRedactor,
@@ -713,22 +846,7 @@ export async function renderViolationComments(
       }
     }
   }
-  const safe = (text: string): string => escapeText(redact(stripVTControlCharacters(text)))
-    .replace(/[\\`*_{}\[\]()#+\-.!|~]/g, '\\$&')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/@/g, '&#64;');
-  const location = (
-    value: {
-      readonly filepath: string;
-      readonly lines?: { readonly start: number; readonly end: number };
-    },
-  ): string => safe(
-    value.lines === undefined
-      ? value.filepath
-      : `${value.filepath}:${value.lines.start}-${value.lines.end}`,
-  );
+  const formatter = createCommentFormatters(redact);
   const comments: ViolationComment[] = [];
   for (const report of reports) {
     const override = overrides.get(report.name);
@@ -736,17 +854,8 @@ export async function renderViolationComments(
       if (result.status !== 'violation') continue;
       let body: string;
       if (override === undefined) {
-        const label = subject.kind === 'scope'
-          ? `scope ${location(subject)} (${safe(subject.id)})`
-          : safe(`group ${subject.group.type} ${subject.group.path} (${subject.members.length} scopes)`);
-        const lines = [`- **${safe(report.name)}** — ${label}`];
-        if (result.locations !== undefined) {
-          for (const entry of result.locations) {
-            const scope = entry.scopeId === undefined ? '' : ` (scope ${safe(entry.scopeId)})`;
-            lines.push(`  - Location: ${location(entry)}${scope}`);
-          }
-        }
-        if (result.message !== undefined) lines.push(`  - ${safe(result.message)}`);
+        const lines = headingLines(report.name, subject, result, formatter);
+        if (result.message !== undefined) lines.push(`  - ${formatter.safe(result.message)}`);
         body = `${lines.join('\n')}\n`;
       } else if (typeof override.comment === 'string') {
         body = override.comment;
@@ -768,7 +877,16 @@ export async function renderViolationComments(
         seen.add(key);
         locations.push({ filepath: candidate.filepath, lines: candidate.lines });
       }
-      comments.push({ body, signature: violationSignature(report.name, subject), locations });
+      const globalBody = violationGlobalBody({
+        name: report.name,
+        subject,
+        result,
+        body,
+        locations,
+        overridden: override !== undefined,
+        formatter,
+      });
+      comments.push({ body, globalBody, signature: violationSignature(report.name, subject), locations });
     }
   }
   return comments;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
-import { Rule, pass, violation } from '../dist/index.js';
+import { Rule, isDiffMode, pass, violation } from '../dist/index.js';
 import type { CheckContext, Grouping, JsonValue, LineRange, ProjectContext, RunContext, RunEvent, ScopeMatch, ScopeSubject, SelectionContext, Subject } from '../dist/index.js';
 import { createProject } from '../dist/adapter/filesystem/project.js';
 import { executeRules } from '../dist/app/execute.js';
@@ -35,15 +35,19 @@ function fixture(files: Readonly<Record<string, string>>) {
   return createProject(cwd);
 }
 
-async function run(
-  rule: Rule,
+async function runMany(
+  rules: readonly Rule[],
   project: RunContext['project'],
   changedFiles?: readonly string[],
   isTarget: RunContext['isTarget'] = () => true,
   changedLines?: ReadonlyMap<string, readonly LineRange[]>,
 ) {
   const events: RunEvent[] = [];
-  const reports = await executeRules([{ name: 'diff', ruleFile: '.coderuler/diff.rule.ts', rule: rule as unknown as Rule<unknown> }], {
+  const reports = await executeRules(rules.map((rule, index) => ({
+    name: `diff-${index}`,
+    ruleFile: `.coderuler/diff-${index}.rule.ts`,
+    rule: rule as unknown as Rule<unknown>,
+  })), {
     project,
     isTarget,
     concurrency: 2,
@@ -52,6 +56,17 @@ async function run(
     resolveDecision: () => { throw new Error('Local checks must not resolve AI'); },
     emit: event => events.push(event),
   });
+  return { reports, events };
+}
+
+async function run(
+  rule: Rule,
+  project: RunContext['project'],
+  changedFiles?: readonly string[],
+  isTarget: RunContext['isTarget'] = () => true,
+  changedLines?: ReadonlyMap<string, readonly LineRange[]>,
+) {
+  const { reports, events } = await runMany([rule], project, changedFiles, isTarget, changedLines);
   return { report: reports[0]!, events };
 }
 
@@ -426,3 +441,122 @@ test('when can skip an otherwise changed file with no changed-line ranges', asyn
   assert.deepEqual(rule.selected, []);
 });
 
+test('ignoreDiff scope rule evaluates all files and unchanged scopes with diff context hidden', async () => {
+  const project = fixture({ 'src/a.txt': 'BAD unchanged\nBAD changed\nclean', 'src/b.txt': 'BAD other' });
+  const assertHidden = (context: ProjectContext): void => {
+    assert.equal(isDiffMode(context), false);
+    assert.equal(context.changedFiles, undefined);
+    assert.equal(context.changedLines, undefined);
+  };
+  class HiddenDiffRule extends Rule {
+    files = ['**/*.txt'];
+    ignoreDiff = true;
+    readonly checked: { readonly filepath: string; readonly source: string }[] = [];
+
+    when(context: ProjectContext): boolean {
+      assertHidden(context);
+      return true;
+    }
+
+    scope = ({ source }: { filepath: string; source: string }, context: ProjectContext) => {
+      assertHidden(context);
+      return lineScopes(source, undefined);
+    };
+
+    async select(context: SelectionContext): Promise<readonly ScopeSubject<JsonValue>[]> {
+      assertHidden(context);
+      return context.select<JsonValue>({ files: this.files, scope: this.scope });
+    }
+
+    filter(_subject: ScopeSubject, context: ProjectContext): boolean {
+      assertHidden(context);
+      return true;
+    }
+
+    check = async (subject: Subject, context: CheckContext) => {
+      assertHidden(context);
+      if (subject.kind !== 'scope') return pass();
+      this.checked.push({ filepath: subject.filepath, source: subject.source });
+      const lines = subject.lines;
+      return subject.source.startsWith('BAD')
+        ? violation('Bad content', [{ filepath: subject.filepath, ...(lines === undefined ? {} : { lines }) }])
+        : pass();
+    };
+  }
+  const rule = new HiddenDiffRule();
+
+  const { report } = await run(rule, project, ['src/a.txt'], () => true, new Map([
+    ['src/a.txt', [{ start: 2, end: 2 }]],
+  ]));
+
+  assert.deepEqual(rule.checked, [
+    { filepath: 'src/a.txt', source: 'BAD unchanged' },
+    { filepath: 'src/a.txt', source: 'BAD changed' },
+    { filepath: 'src/a.txt', source: 'clean' },
+    { filepath: 'src/b.txt', source: 'BAD other' },
+  ]);
+  assert.equal(report.status, 'violation');
+  assert.deepEqual(report.evaluations.map(({ subject, result }) => ({
+    filepath: subject.kind === 'scope' ? subject.filepath : '',
+    source: subject.kind === 'scope' ? subject.source : '',
+    status: result.status,
+  })), [
+    { filepath: 'src/a.txt', source: 'BAD unchanged', status: 'violation' },
+    { filepath: 'src/a.txt', source: 'BAD changed', status: 'violation' },
+    { filepath: 'src/a.txt', source: 'clean', status: 'pass' },
+    { filepath: 'src/b.txt', source: 'BAD other', status: 'violation' },
+  ]);
+});
+
+test('ignoreDiff rules still run when diff is empty while normal rules skip', async () => {
+  const project = fixture({ 'src/a.txt': 'BAD\n' });
+  const normal = new RecordingRule();
+  class IgnoringRule extends RecordingRule {
+    ignoreDiff = true;
+
+    check = async (subject: Subject) => {
+      this.checked.push(subject);
+      return subject.kind === 'scope' && subject.source.startsWith('BAD') ? violation('Bad content') : pass();
+    };
+  }
+  const ignoring = new IgnoringRule();
+
+  const { reports } = await runMany([normal, ignoring], project, [], () => true, new Map());
+
+  assert.equal(reports[0]!.status, 'skipped');
+  assert.deepEqual(reports[0]!.evaluations, []);
+  assert.deepEqual(normal.checked, []);
+  assert.equal(reports[1]!.status, 'violation');
+  assert.deepEqual(reports[1]!.evaluations.map(({ subject, result }) => ({
+    filepath: subject.kind === 'scope' ? subject.filepath : '',
+    source: subject.kind === 'scope' ? subject.source : '',
+    status: result.status,
+  })), [{ filepath: 'src/a.txt', source: 'BAD\n', status: 'violation' }]);
+});
+
+test('ignoreDiff group rules evaluate all non-empty groups regardless of diff while still respecting positional targets', async () => {
+  const expected = {
+    file: [['src/in/a.txt', ['src/in/a.txt']], ['src/in/b.txt', ['src/in/b.txt']]],
+    folder: [['src/in', ['src/in/a.txt', 'src/in/b.txt']]],
+    project: [['.', ['src/in/a.txt', 'src/in/b.txt']]],
+  } as const;
+  for (const group of ['file', 'folder', 'project'] as const) {
+    const project = fixture({
+      'src/in/a.txt': 'BAD inside\n',
+      'src/in/b.txt': 'clean inside\n',
+      'other/c.txt': 'BAD outside\n',
+    });
+    class IgnoringGroupRule extends RecordingRule {
+      ignoreDiff = true;
+    }
+    const rule = new IgnoringGroupRule();
+    rule.group = group;
+
+    const { report } = await run(rule, project, ['other/c.txt'], path => path.startsWith('src/'));
+
+    assert.equal(report.status, 'pass');
+    assert.deepEqual(rule.checked.map(subject => subject.kind === 'group'
+      ? [subject.group.path, subject.members.map(member => member.filepath)]
+      : null), expected[group]);
+  }
+});

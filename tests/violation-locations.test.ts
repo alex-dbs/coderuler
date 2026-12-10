@@ -877,3 +877,155 @@ test('suppressed group locations do not reach comments for active violations', a
   assert.deepEqual(await renderViolationComments(complete.reports, redact, [selectedRule]), []);
   assert.equal(callbackCalls, 1);
 });
+
+const code = (ticks: string, ...lines: string[]): string => [ticks, ...lines, ticks].join('\n');
+const details = (summary: string, content: string): string =>
+  `<details>\n<summary>${summary}</summary>\n\n${content}\n\n</details>`;
+const loaded = (rule: Rule<unknown>) => [
+  { name: 'location-policy', ruleFile: '.coderuler/location-policy.rule.ts', rule },
+];
+
+test('line-located global bodies keep the body and append no scope details', async () => {
+  const scope = await run(scopedRule(() => violation('Scope policy failed')));
+  assert.deepEqual((await renderViolationComments(scope.reports, redact)).map(({ body, globalBody }) => ({ body, globalBody })), [
+    {
+      body: '- **location\\-policy** — scope pkg/a\\.txt:1\\-3 (head)\n  - Scope policy failed\n',
+      globalBody: '- **location\\-policy** — scope pkg/a\\.txt:1\\-3 (head)\n  - Scope policy failed',
+    },
+    {
+      body: '- **location\\-policy** — scope pkg/a\\.txt:7\\-9 (tail)\n  - Scope policy failed\n',
+      globalBody: '- **location\\-policy** — scope pkg/a\\.txt:7\\-9 (tail)\n  - Scope policy failed',
+    },
+  ]);
+
+  const commented = scopedRule(() => violation('Scope policy failed'));
+  commented.comment = 'Follow the runbook';
+  const commentedScope = await run(commented);
+  assert.deepEqual((await renderViolationComments(commentedScope.reports, redact, loaded(commented as Rule<unknown>)))
+    .map(({ body, globalBody }) => ({ body, globalBody })), [
+    { body: 'Follow the runbook', globalBody: '- **location\\-policy** — pkg/a\\.txt:1\\-3\n\nFollow the runbook' },
+    { body: 'Follow the runbook', globalBody: '- **location\\-policy** — pkg/a\\.txt:7\\-9\n\nFollow the runbook' },
+  ]);
+
+  const grouped = scopedRule(subject => {
+    if (subject.kind !== 'group') throw new Error('Expected a project group');
+    return violation('Group rejection', [
+      { filepath: subject.members[0]!.filepath, scopeId: 'head' },
+      { filepath: subject.members[1]!.filepath, scopeId: 'tail' },
+    ]);
+  }, 'project');
+  const groupedResult = await run(grouped);
+  assert.deepEqual((await renderViolationComments(groupedResult.reports, redact))[0]!.globalBody,
+    '- **location\\-policy** — group project \\. \\(2 scopes\\)\n'
+    + '  - Location: pkg/a\\.txt:1\\-3 (scope head)\n'
+    + '  - Location: pkg/a\\.txt:7\\-9 (scope tail)\n'
+    + '  - Group rejection');
+
+  grouped.comment = 'Group runbook';
+  const commentedGroup = await run(grouped);
+  assert.deepEqual((await renderViolationComments(commentedGroup.reports, redact, loaded(grouped as Rule<unknown>)))
+    .map(({ body, globalBody }) => ({ body, globalBody })), [{
+    body: 'Group runbook',
+    globalBody: '- **location\\-policy**\n'
+      + '  - Location: pkg/a\\.txt:1\\-3 (scope head)\n'
+      + '  - Location: pkg/a\\.txt:7\\-9 (scope tail)\n'
+      + '\nGroup runbook',
+  }]);
+});
+
+test('line-less global bodies append the scope source as details', async () => {
+  const source = 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine';
+  const wholeScope = (target: LocationRule, id: string): void => {
+    target.scope = ({ source: text }) => [{ id, source: text }];
+  };
+  const rule = new LocationRule(() => violation('No lines reported'));
+  wholeScope(rule, 'whole');
+  const result = await run(rule);
+  const [comment] = await renderViolationComments(result.reports, redact);
+  assert.equal(comment!.body, '- **location\\-policy** — scope pkg/a\\.txt (whole)\n  - No lines reported\n');
+  assert.equal(comment!.globalBody,
+    '- **location\\-policy** — scope pkg/a\\.txt (whole)\n  - No lines reported\n\n'
+    + details('Scope: pkg/a.txt (whole)', code('```', ...source.split('\n'))));
+
+  const commented = new LocationRule(() => violation('No lines reported'));
+  wholeScope(commented, 'whole');
+  commented.comment = 'Follow the runbook';
+  const commentedResult = await run(commented);
+  const [custom] = await renderViolationComments(commentedResult.reports, redact, loaded(commented as Rule<unknown>));
+  assert.equal(custom!.body, 'Follow the runbook');
+  assert.equal(custom!.globalBody,
+    '- **location\\-policy** — scope pkg/a\\.txt (whole)\n\nFollow the runbook\n\n'
+    + details('Scope: pkg/a.txt (whole)', code('```', ...source.split('\n'))));
+
+  const optedOut = await run(scopedRule(() => violation('Do not infer blame', [])));
+  assert.deepEqual((await renderViolationComments(optedOut.reports, redact)).map(({ globalBody }) => globalBody), [
+    '- **location\\-policy** — scope pkg/a\\.txt:1\\-3 (head)\n  - Do not infer blame\n\n'
+      + details('Scope: pkg/a.txt (head)', code('```', 'one', 'two', 'three')),
+    '- **location\\-policy** — scope pkg/a\\.txt:7\\-9 (tail)\n  - Do not infer blame\n\n'
+      + details('Scope: pkg/a.txt (tail)', code('```', 'seven', 'eight', 'nine')),
+  ]);
+
+  const empty = new LocationRule(() => violation('Empty scope'));
+  wholeScope(empty, 'empty');
+  const emptyResult = await run(empty, fixture({ 'pkg/empty.txt': '' }));
+  const [emptyComment] = await renderViolationComments(emptyResult.reports, redact);
+  assert.equal(emptyComment!.globalBody,
+    '- **location\\-policy** — scope pkg/empty\\.txt (empty)\n  - Empty scope\n\n'
+    + details('Scope: pkg/empty.txt (empty)', '(empty)'));
+});
+
+test('scope details escape summaries and fence redacted, control-escaped source', async () => {
+  const source = ['one ```nested``` here', '<script>@someone</script> SECRET-TOKEN\u0007', ''].join('\n');
+  const rule = new LocationRule(() => violation('Tricky scope'));
+  rule.scope = ({ source: text }) => [{ id: 'head', source: text }];
+  const result = await run(rule, fixture({ 'pkg/a_b.txt': source }));
+  const [comment] = await renderViolationComments(result.reports, text => text.replaceAll('SECRET-TOKEN', '[REDACTED]'));
+  assert.equal(comment!.body, '- **location\\-policy** — scope pkg/a\\_b\\.txt (head)\n  - Tricky scope\n');
+  assert.equal(comment!.globalBody,
+    '- **location\\-policy** — scope pkg/a\\_b\\.txt (head)\n  - Tricky scope\n\n'
+    + details('Scope: pkg/a_b.txt (head)', code('````',
+      'one ```nested``` here',
+      '<script>@someone</script> [REDACTED]\\u0007')),
+  );
+  assert.ok(comment!.globalBody!.includes('<summary>Scope: pkg/a_b.txt (head)</summary>'));
+  assert.equal(comment!.globalBody!.includes('Scope: pkg/a\\_b'), false, 'summaries must not carry Markdown backslashes');
+});
+
+test('group global bodies list member locations without member source', async () => {
+  const project = scopedRule(() => violation('Group rejection'), 'project');
+  const projectResult = await run(project);
+  assert.deepEqual((await renderViolationComments(projectResult.reports, redact))[0]!.globalBody,
+    '- **location\\-policy** — group project \\. \\(2 scopes\\)\n  - Group rejection\n\n'
+    + details('Scope: group project . (2 scopes)',
+      ['- pkg/a\\.txt:1\\-3 (head)', '- pkg/a\\.txt:7\\-9 (tail)'].join('\n')));
+
+  project.comment = 'Group runbook';
+  const commentedResult = await run(project);
+  const [commented] = await renderViolationComments(commentedResult.reports, redact, loaded(project as Rule<unknown>));
+  assert.equal(commented!.body, 'Group runbook');
+  assert.equal(commented!.globalBody,
+    '- **location\\-policy** — group project \\. \\(2 scopes\\)\n\nGroup runbook\n\n'
+    + details('Scope: group project . (2 scopes)',
+      ['- pkg/a\\.txt:1\\-3 (head)', '- pkg/a\\.txt:7\\-9 (tail)'].join('\n')));
+
+  const members = 105;
+  const many = new LocationRule(() => violation('Many scopes'));
+  many.group = 'file';
+  many.scope = ({ source }) => source.split('\n').map((text, index) => ({
+    id: `line-${index + 1}`, source: text, lines: { start: index + 1, end: index + 1 },
+  }));
+  const manyResult = await run(many, fixture({
+    'pkg/a.txt': Array.from({ length: members }, (_, index) => `secret-${index + 1}`).join('\n'),
+  }));
+  const [manyComment] = await renderViolationComments(manyResult.reports, redact);
+  assert.equal(manyComment!.body, '- **location\\-policy** — group file pkg/a\\.txt \\(105 scopes\\)\n  - Many scopes\n');
+  const lines = manyComment!.globalBody!.split('\n');
+  assert.ok(manyComment!.globalBody!.startsWith(
+    '- **location\\-policy** — group file pkg/a\\.txt \\(105 scopes\\)\n  - Many scopes\n\n'
+    + `<details>\n<summary>Scope: group file pkg/a.txt (${members} scopes)</summary>\n\n`,
+  ));
+  assert.equal(lines.filter(line => line.startsWith('- pkg/a\\.txt:')).length, 100);
+  assert.equal(lines.find(line => line.startsWith('- pkg/a\\.txt:')), '- pkg/a\\.txt:1\\-1 (line\\-1)');
+  assert.ok(lines.includes('- ... and 5 more scopes'));
+  assert.equal(manyComment!.globalBody!.includes('secret-'), false, 'member source must not reach the details');
+});

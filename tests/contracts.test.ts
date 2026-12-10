@@ -337,6 +337,7 @@ test('isInDiff requires scope lines and known changed-line ranges', () => {
 test('Rule exposes its documented defaults', async () => {
   const rule = new DefaultsRule();
   assert.equal(rule.enabled, true);
+  assert.equal(rule.ignoreDiff, false);
   assert.deepStrictEqual(rule.files, ['**/*']);
   assert.deepStrictEqual(rule.exclude, []);
   assert.equal(rule.scope, undefined);
@@ -437,6 +438,8 @@ test('validateRule accepts structurally valid rules in every grouping and settin
   const accepted: readonly Record<string, unknown>[] = [
     brandedRule(),
     brandedRule({ enabled: false }),
+    brandedRule({ ignoreDiff: false }),
+    brandedRule({ ignoreDiff: true }),
     brandedRule({ scope: () => [] }),
     brandedRule({ group: 'file' }),
     brandedRule({ group: 'folder' }),
@@ -487,6 +490,10 @@ const malformed: readonly (readonly [string, (rule: Record<string, unknown>) => 
   ['non-callable scope', rule => void (rule.scope = 'all')],
   ['non-boolean enabled', rule => void (rule.enabled = 'yes')],
   ['missing enabled', rule => void delete rule.enabled],
+  ['non-boolean ignoreDiff', rule => void (rule.ignoreDiff = 'yes')],
+  ['numeric ignoreDiff', rule => void (rule.ignoreDiff = 1)],
+  ['null ignoreDiff', rule => void (rule.ignoreDiff = null)],
+  ['object ignoreDiff', rule => void (rule.ignoreDiff = {})],
   ['empty files', rule => void (rule.files = [])],
   ['non-array files', rule => void (rule.files = '**/*')],
   ['empty glob entry', rule => void (rule.files = [''])],
@@ -533,6 +540,10 @@ test('validateRule rejects malformed rules even when they are disabled', () => {
       assert.throws(() => validateRule(rule, RULE_FILE), {
         message: `Invalid rule at ${RULE_FILE}: comment must be a non-blank string or a function`,
       });
+    } else if (label.endsWith('ignoreDiff')) {
+      assert.throws(() => validateRule(rule, RULE_FILE), {
+        message: `Invalid rule at ${RULE_FILE}: ignoreDiff must be a boolean`,
+      });
     } else {
       expectThrows(label, () => validateRule(rule, RULE_FILE));
     }
@@ -544,6 +555,10 @@ test('validateRule rejects malformed rules even when they are disabled', () => {
     if (label.endsWith('comment')) {
       assert.throws(() => validateRule(rule, RULE_FILE), {
         message: `Invalid rule at ${RULE_FILE}: comment must be a non-blank string or a function`,
+      });
+    } else if (label.endsWith('ignoreDiff')) {
+      assert.throws(() => validateRule(rule, RULE_FILE), {
+        message: `Invalid rule at ${RULE_FILE}: ignoreDiff must be a boolean`,
       });
     } else {
       expectThrows(`disabled ${label}`, () => validateRule(rule, RULE_FILE));

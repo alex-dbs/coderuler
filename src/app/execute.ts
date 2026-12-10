@@ -182,13 +182,16 @@ async function executeRun(
       });
     };
 
-  const projectContextFor = (name: string, evaluationId?: number): ProjectContext => ({
+  const projectContextFor = (
+    name: string,
+    { evaluationId, ignoreDiff = false }: { readonly evaluationId?: number | undefined; readonly ignoreDiff?: boolean } = {},
+  ): ProjectContext => ({
     project: context.project,
     goLsp,
     rubyLsp,
     typescriptLsp,
-    ...(changedFiles === undefined ? {} : { changedFiles }),
-    ...(changedLines === undefined ? {} : { changedLines }),
+    ...(ignoreDiff || changedFiles === undefined ? {} : { changedFiles }),
+    ...(ignoreDiff || changedLines === undefined ? {} : { changedLines }),
     trace: traceFor(name, evaluationId),
   });
 
@@ -239,9 +242,17 @@ async function executeRun(
   const selectFromRule = async <T>(
     name: string,
     selection: Selection<T>,
-    evaluationId?: number,
-    changedOnly = false,
-    pendingWork?: Set<Promise<unknown>>,
+    {
+      evaluationId,
+      changedOnly = false,
+      pendingWork,
+      ignoreDiff = false,
+    }: {
+      readonly evaluationId?: number;
+      readonly changedOnly?: boolean;
+      readonly pendingWork?: Set<Promise<unknown>>;
+      readonly ignoreDiff?: boolean;
+    } = {},
   ): Promise<readonly ScopeSubject<T>[]> => {
     const exclude = selection.exclude ?? [];
     const candidates = await context.project.glob(selection.files);
@@ -272,7 +283,9 @@ async function executeRun(
       const matches: readonly ScopeMatch<JsonValue>[] =
         scope === undefined
           ? wholeFileScope({ filepath, source })
-          : ((await scope({ filepath, source }, projectContextFor(name, evaluationId))) as readonly ScopeMatch<JsonValue>[]);
+          : ((await scope(
+            { filepath, source }, projectContextFor(name, { evaluationId, ignoreDiff }),
+          )) as readonly ScopeMatch<JsonValue>[]);
       if (!Array.isArray(matches)) {
         throw new Error(`Rule "${name}" scope selector must return an array of scopes`);
       }
@@ -288,9 +301,9 @@ async function executeRun(
     return collected.flat();
   };
 
-  const selectionContextFor = (name: string, changedOnly: boolean): SelectionContext => ({
-    ...projectContextFor(name),
-    select: selection => selectFromRule(name, selection, undefined, changedOnly),
+  const selectionContextFor = (name: string, changedOnly: boolean, ignoreDiff: boolean): SelectionContext => ({
+    ...projectContextFor(name, { ignoreDiff }),
+    select: selection => selectFromRule(name, selection, { changedOnly, ignoreDiff }),
   });
 
   const runtimeOf = (plan: Plan): DecisionRuntime => {
@@ -311,6 +324,7 @@ async function executeRun(
     const verificationStartedAt = onVerification === undefined ? undefined : performance.now();
     plan.evaluationStartedAt ??= verificationStartedAt ?? performance.now();
     const { name, rule } = plan;
+    const ignoreDiff = rule.ignoreDiff === true;
     emit({ type: 'evaluation', evaluationId, name, subject });
     let trackedUsage: AiUsage | undefined;
     let pendingWork: Set<Promise<unknown>> | undefined;
@@ -347,16 +361,22 @@ async function executeRun(
       }
     };
     const checkContext: CheckContext<JsonValue> = {
-      ...projectContextFor(name, evaluationId),
+      ...projectContextFor(name, { evaluationId, ignoreDiff }),
       ruleName: name,
       // Let the check catch a nested selection rejection. If it escapes, the
       // enclosing check handler records it before aborting sibling work.
-      select: selection => selectFromRule(
-        name, selection, evaluationId, false, pendingWork ??= new Set<Promise<unknown>>(),
-      ),
+      select: selection => selectFromRule(name, selection, {
+        evaluationId,
+        pendingWork: pendingWork ??= new Set<Promise<unknown>>(),
+        ignoreDiff,
+      }),
       ai: options => {
         const call = evaluateAi(
-          subject, options, { ...projectContextFor(name, evaluationId), ruleName: name }, runtimeOf(plan), observer,
+          subject,
+          options,
+          { ...projectContextFor(name, { evaluationId, ignoreDiff }), ruleName: name },
+          runtimeOf(plan),
+          observer,
         );
         const pending = pendingWork ??= new Set<Promise<unknown>>();
         return trackWork(pending, call);
@@ -429,6 +449,7 @@ async function executeRun(
   for (const entry of rules) {
     const selectionStartedAt = performance.now();
     const rule = entry.rule as Rule<JsonValue>;
+    const ignoreDiff = rule.ignoreDiff === true;
     const { name, ruleFile } = entry;
     emit({ type: 'rule', name, ruleFile });
 
@@ -459,7 +480,10 @@ async function executeRun(
 
     let gate: PredicateResult;
     try {
-      gate = validatePredicateResult(await rule.when.call(rule, projectContextFor(name)), `Rule "${name}" when`);
+      gate = validatePredicateResult(
+        await rule.when.call(rule, projectContextFor(name, { ignoreDiff })),
+        `Rule "${name}" when`,
+      );
     } catch (error) {
       throw fail(name, 'when', error);
     }
@@ -488,10 +512,10 @@ async function executeRun(
       ...(gateReason === undefined ? {} : { reason: gateReason }),
     });
 
-    const changedOnly = rule.group === 'scope' || rule.group === 'file';
+    const changedOnly = !ignoreDiff && (rule.group === 'scope' || rule.group === 'file');
     let selected: readonly ScopeSubject<JsonValue>[];
     try {
-      const raw = await rule.select.call(rule, selectionContextFor(name, changedOnly));
+      const raw = await rule.select.call(rule, selectionContextFor(name, changedOnly, ignoreDiff));
       const subjects = validateScopeSubjects(raw, `Rule "${name}" selection`);
       selected = changedOnly && changedFiles !== undefined
         ? subjects.filter(subject => changedFiles.has(subject.filepath))
@@ -504,12 +528,12 @@ async function executeRun(
     const kept: ScopeSubject<JsonValue>[] = [];
     try {
       for (const subject of selected) {
-        if (rule.group === 'scope' && !touchesChange(subject)) {
+        if (!ignoreDiff && rule.group === 'scope' && !touchesChange(subject)) {
           emit({ type: 'scope', name, subject, accepted: false, reason: 'unchanged lines' });
           continue;
         }
         const predicate = validatePredicateResult(
-          await rule.filter.call(rule, subject, projectContextFor(name)),
+          await rule.filter.call(rule, subject, projectContextFor(name, { ignoreDiff })),
           `Rule "${name}" filter`,
         );
         const accepted = typeof predicate === 'boolean' ? predicate : predicate.applies;
@@ -539,7 +563,7 @@ async function executeRun(
     const grouping: Grouping = plan.rule.group;
     try {
       const subjects = groupSubjects(plan.subjects, grouping);
-      plan.evaluationSubjects = changedPaths === undefined
+      plan.evaluationSubjects = changedPaths === undefined || plan.rule.ignoreDiff === true
         ? subjects
         : subjects.filter(subject => subject.kind === 'scope' || groupChanged(subject, changedPaths));
       for (const subject of plan.evaluationSubjects) {

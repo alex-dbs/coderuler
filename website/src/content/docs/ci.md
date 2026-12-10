@@ -66,6 +66,8 @@ Diff mode requires Git. Its default base is `HEAD`. It includes changed files an
 
 In CI, choose a base that represents the comparison you intend. After checkout, `HEAD` alone can leave no working-tree changes. Fetch the base ref before using it. A full checkout history helps make base references available.
 
+Setting `ignoreDiff = true` on a rule makes it scan all matching code, even during `--diff` or `--pr` runs.
+
 Diff mode checks a scope only when it overlaps a changed line. A grouped check runs when a member overlaps a changed line, or when a changed path inside the group has no added lines (for example, a deleted file). The group keeps all its members.
 
 ## Analyze a GitHub pull request
@@ -99,7 +101,7 @@ With `--diff --auto-comment` and no explicit `--pr`, CodeRuler first uses `GITHU
 
 Do not switch to a privileged event that executes untrusted PR code merely to obtain write access. Separate trusted comment handling from untrusted evaluation according to your repository's security model.
 
-CodeRuler posts inline review comments only on added lines. Findings without an added-line anchor go into an ordinary PR comment.
+CodeRuler posts inline review comments only on added lines. Findings without an added-line anchor go into an ordinary PR comment. Global PR comments include the rule name and file/line locations. When line locations are absent, they add a collapsible `<details>` block with the scope or group members.
 
 Repeated runs skip findings already marked by CodeRuler in inline or ordinary PR comments. Only new findings are posted.
 

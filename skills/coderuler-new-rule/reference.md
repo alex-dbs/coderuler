@@ -10,6 +10,7 @@ Default-export a constructible class extending `Rule<T>` (`T = JsonValue`). Extr
 | Member / signature                                                                      | Default    | Contract                                                                                                     |
 | --------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------ |
 | `enabled: boolean`                                                                      | `true`     | `false` skips with reason `disabled`; structural validation still runs.                                      |
+| `ignoreDiff: boolean`                                                                   | `false`    | `true` bypasses `--diff`/`--pr` filtering and evaluates all matching code.                                   |
 | `files: readonly string[]`                                                              | `['**/*']` | Nonempty root-relative glob list.                                                                            |
 | `exclude: readonly string[]`                                                            | `[]`       | Root-relative globs; exclusion wins.                                                                         |
 | `tags?: readonly string[]`                                                              | Absent     | Labels for `check --tags` and `--exclude-tags`.                                                              |
@@ -342,6 +343,8 @@ A normal function receives the rule instance as `this`, typed as `Rule<T>`. An a
 
 Return a nonblank string. A throw, rejected promise, blank string, or non-string result fails comment rendering. The CLI exits with status `2`. CodeRuler does not publish comments or use a generated body for that run. CodeRuler strips terminal controls and redacts credentials from resolved bodies. Markdown stays unescaped. The callback does not change check results or inline locations. Reports and JSON do not include computed bodies.
 
+Inline PR comments use `comment` verbatim. Global fallback PR comments, for findings without an added line in the diff, add the rule name and file/line locations. When line locations are absent, they add a collapsible `<details>` block with the scope or group members.
+
 Scalar AI classification supplies no offending-member attribution: scope AI can use its subject's lines, but grouped AI needs explicit locations from a custom check wrapping `context.ai(...)`; otherwise it uses the fallback comment.
 
 Results validate; supplied messages survive reporting. Violations without a message report rule/location without generated text. Return real probability/model/threshold metadata only; supplied probability/threshold must be finite in `[0, 1]`. Throw for execution errors. External libraries/providers may be called directly; no backend registry is required.
@@ -378,7 +381,7 @@ suppressions:
 
 `changedFiles` contains paths that changed in the project. `changedLines` maps changed paths to added or replaced lines. These values are absent outside `--diff` and `--pr` runs. In those runs, an empty set means no changed files. An empty map means no exact line ranges are available. A missing entry for a path means line data is unavailable, for example for binary or conversion-attributed files. An entry with `[]` means the file changed but has no added lines.
 
-`isDiffMode(context)` returns `true` when either `changedFiles` or `changedLines` is defined, even if empty; it returns `false` when both are absent. `isInDiff(subject, context)` returns `true` when the subject's line span overlaps a known changed range; a missing span or range returns `false`.
+`isDiffMode(context)` returns `true` when either `changedFiles` or `changedLines` is defined, even if empty; it returns `false` when both are absent. `isInDiff(subject, context)` returns `true` when the subject's line span overlaps a known changed range; a missing span or range returns `false`. Rules with `ignoreDiff = true` omit `changedFiles` and `changedLines`, so `isDiffMode(context)` returns `false`.
 
 Use both helpers to keep full scans outside diff mode:
 

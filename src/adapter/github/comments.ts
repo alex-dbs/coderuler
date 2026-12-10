@@ -315,7 +315,7 @@ export function createGithubCommenter(
     }
     if (summary.length > 0) {
       const response = await request(issueCommentsPath, 'POST', {
-        body: `## CodeRuler violations\n\n${summary.map(finding => `${finding.body}\n\n<!-- coderuler:${finding.signature} -->`).join('\n\n')}\n`,
+        body: `## CodeRuler violations\n\n${summary.map(finding => `${finding.globalBody ?? finding.body}\n\n<!-- coderuler:${finding.signature} -->`).join('\n\n')}\n`,
       });
       await response.body?.cancel().catch(() => undefined);
     }

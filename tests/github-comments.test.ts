@@ -364,6 +364,25 @@ test('mixed groups use only explicit usable candidates and fallback never duplic
   assert.deepEqual(payload(requests[6]!), summary(['project: no attribution', 'scope: no usable hunk']));
 });
 
+test('global comments post globalBody while inline reviews keep body', async t => {
+  const repo = repository();
+  const file = source(repo);
+  const globalBody = 'must not appear inline or in summary';
+  const fallbackGlobalBody = '**memory**: limit is too high\n\n<details>\n<summary>Scope: app.yml (row:1)</summary>\n\n```\none\n```\n\n</details>';
+  const fallbackSignature = `${'e'.repeat(64)}_memory`;
+  const other = { body: 'unrelated inline text', globalBody: 'unrelated global text', signature: `${'f'.repeat(64)}_memory`, locations: [] };
+  const requests = await github(t, [detail, { body: [file] }, threads(), { body: [] }, detail, posted, posted]);
+  await actions(repo.env)(repo.cwd, [
+    { body: 'inline body stays verbatim', globalBody, signature, locations: [{ filepath: 'app.yml', lines: { start: 4, end: 4 } }] },
+    { body: 'fallback body ignored when globalBody exists', globalBody: fallbackGlobalBody, signature: fallbackSignature, locations: [{ filepath: 'app.yml', lines: { start: 99, end: 100 } }] },
+    other,
+  ]);
+  assert.deepEqual(payload(requests[5]!), {
+    commit_id: head, event: 'COMMENT', body: 'CodeRuler violations', comments: [inline('app.yml', 4, undefined, 'inline body stays verbatim')],
+  });
+  assert.deepEqual(payload(requests[6]!), summary([fallbackGlobalBody, other.globalBody], [fallbackSignature, other.signature]));
+});
+
 test('unmatched source never gets inline coordinates: dirty, unpushed, untracked, absent, outside root', async t => {
   for (const kind of ['dirty', 'unpushed', 'untracked', 'missing', 'outside']) {
     await t.test(kind, async t => {
