@@ -68,7 +68,9 @@ In CI, choose a base that represents the comparison you intend. After checkout, 
 
 Setting `ignoreDiff = true` on a rule makes it scan all matching code, even during `--diff` or `--pr` runs.
 
-Diff mode checks a scope only when it overlaps a changed line. A grouped check runs when a member overlaps a changed line, or when a changed path inside the group has no added lines (for example, a deleted file). The group keeps all its members.
+Setting `customDiff = true` skips automatic diff pre-filtering while keeping `changedFiles` and `changedLines` in `context` so the rule can decide which scopes apply across files.
+
+By default, diff mode checks a scope only when it overlaps a changed line. A grouped check runs when a member overlaps a changed line, or when a changed path inside the group has no added lines (for example, a deleted file). The group keeps all its members. With `customDiff = true`, the engine does not apply these automatic filters, so the rule must filter scopes and groups itself.
 
 ## Analyze a GitHub pull request
 

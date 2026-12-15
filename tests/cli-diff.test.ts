@@ -793,3 +793,55 @@ test('ignoreDiff rules still evaluate when the working tree matches the base', a
     { filepath: 'src/a.txt', source: 'BAD unchanged\n', status: 'violation' },
   ]);
 });
+
+test('customDiff rules filter untouched route files by changed dependency lines while skipping unaffected routes', async () => {
+  const target = repository('custom-diff-cross-file');
+  writeFile(join(target.cwd, '.coderuler', 'cross.rule.ts'), `import { Rule, isDiffMode, pass, violation } from '@alex-dbs/coderuler';
+import type { ProjectContext, ScopeSubject } from '@alex-dbs/coderuler';
+export default class Cross extends Rule {
+  files = ['src/routes.txt'];
+  customDiff = true;
+  scope = ({ source }: { filepath: string; source: string }) =>
+    source.split('\\n').flatMap((line, index) => line === '' ? [] : [{
+      id: line.split(' -> ')[0]!,
+      source: line,
+      lines: { start: index + 1, end: index + 1 },
+    }]);
+  filter(subject: ScopeSubject, context: ProjectContext): boolean {
+    if (!isDiffMode(context)) return true;
+    const dep = subject.source.split(' -> ')[1]!;
+    const ranges = context.changedLines?.get(dep);
+    return ranges !== undefined && ranges.some(range => range.start <= 2 && 2 <= range.end);
+  }
+  check = async (subject, context) => {
+    if (subject.kind !== 'scope') return pass();
+    const dep = subject.source.split(' -> ')[1]!;
+    const source = await context.project.readText(dep);
+    return source.includes('BAD') ? violation('Missing check in dependency') : pass();
+  };
+}
+`);
+  rule(target, 'local', '', 'src/handlers/*.txt');
+  files(target, {
+    'src/routes.txt': 'route-a -> src/handlers/a.txt\nroute-b -> src/handlers/b.txt\n',
+    'src/handlers/a.txt': 'ok\nline2\n',
+    'src/handlers/b.txt': 'ok\nBAD\n',
+  });
+  commit(target);
+  files(target, { 'src/handlers/a.txt': 'ok\nBAD\n' });
+
+  const diff = await runCli(['check', '--diff-only', '--json', '--output-all'], target);
+  assert.equal(diff.status, 1, diff.stderr);
+  const reports = parseCheckOutput(diff, 'customDiff cross-file diff');
+  assert.deepEqual(reports.map(({ name, status }) => ({ name, status })), [
+    { name: 'cross', status: 'violation' },
+    { name: 'local', status: 'violation' },
+  ]);
+  assert.deepEqual(reports[0]!.evaluations.map(({ subject, result }) => ({
+    filepath: subject.kind === 'scope' ? subject.filepath : '',
+    id: subject.kind === 'scope' ? subject.id : '',
+    status: result.status,
+  })), [
+    { filepath: 'src/routes.txt', id: 'route-a', status: 'violation' },
+  ]);
+});

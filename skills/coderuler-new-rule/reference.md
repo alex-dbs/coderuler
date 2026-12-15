@@ -11,6 +11,7 @@ Default-export a constructible class extending `Rule<T>` (`T = JsonValue`). Extr
 | --------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------ |
 | `enabled: boolean`                                                                      | `true`     | `false` skips with reason `disabled`; structural validation still runs.                                      |
 | `ignoreDiff: boolean`                                                                   | `false`    | `true` bypasses `--diff`/`--pr` filtering and evaluates all matching code.                                   |
+| `customDiff: boolean`                                                                   | `false`    | `true` bypasses engine `--diff`/`--pr` pre-filtering while keeping `changedFiles` and `changedLines` in context; mutually exclusive with `ignoreDiff`. |
 | `files: readonly string[]`                                                              | `['**/*']` | Nonempty root-relative glob list.                                                                            |
 | `exclude: readonly string[]`                                                            | `[]`       | Root-relative globs; exclusion wins.                                                                         |
 | `tags?: readonly string[]`                                                              | Absent     | Labels for `check --tags` and `--exclude-tags`.                                                              |
@@ -187,7 +188,7 @@ type ScopeSelector<T = JsonValue> =
 //   readonly lines?: LineRange }
 ```
 
-For `--diff` and `--pr`, a `group: 'scope'` rule checks only scopes that overlap a changed line. A grouped rule runs when a member overlaps a changed line, or when a changed path in the group has no added lines (for example, a deleted file). A custom selector that returns scopes without `lines` is kept when its file changed.
+By default, for `--diff` and `--pr`, a `group: 'scope'` rule checks only scopes that overlap a changed line. A grouped rule runs when a member overlaps a changed line, or when a changed path in the group has no added lines (for example, a deleted file). With `customDiff = true`, the engine does not apply these automatic filters. A custom selector that returns scopes without `lines` is kept when its file changed under the default filtering.
 
 The engine passes `ProjectContext`; direct calls can omit it. Use stable nonempty IDs and actual source text. Line spans are 1-based and inclusive. `data` must be finite, acyclic, JSON-compatible (including `null`, `false`, `0`, and `''`); captures contain only strings/string arrays.
 When a selector reads diff fields, annotate its `context` parameter as `ProjectContext`. This lets direct callers omit the optional parameter.
@@ -381,7 +382,7 @@ suppressions:
 
 `changedFiles` contains paths that changed in the project. `changedLines` maps changed paths to added or replaced lines. These values are absent outside `--diff` and `--pr` runs. In those runs, an empty set means no changed files. An empty map means no exact line ranges are available. A missing entry for a path means line data is unavailable, for example for binary or conversion-attributed files. An entry with `[]` means the file changed but has no added lines.
 
-`isDiffMode(context)` returns `true` when either `changedFiles` or `changedLines` is defined, even if empty; it returns `false` when both are absent. `isInDiff(subject, context)` returns `true` when the subject's line span overlaps a known changed range; a missing span or range returns `false`. Rules with `ignoreDiff = true` omit `changedFiles` and `changedLines`, so `isDiffMode(context)` returns `false`.
+`isDiffMode(context)` returns `true` when either `changedFiles` or `changedLines` is defined, even if empty; it returns `false` when both are absent. `isInDiff(subject, context)` returns `true` when the subject's line span overlaps a known changed range; a missing span or range returns `false`. Rules with `ignoreDiff = true` omit `changedFiles` and `changedLines`, so `isDiffMode(context)` returns `false`. Rules with `customDiff = true` skip engine `--diff`/`--pr` pre-filtering while keeping `changedFiles` and `changedLines` in `context`.
 
 Use both helpers to keep full scans outside diff mode:
 

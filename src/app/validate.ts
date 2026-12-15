@@ -83,6 +83,13 @@ export function validateRule(value: unknown, ruleFile: string): Rule<unknown> {
   if (ignoreDiff !== undefined && typeof ignoreDiff !== 'boolean') {
     invalid(at, 'ignoreDiff must be a boolean');
   }
+  const customDiff = value['customDiff'];
+  if (customDiff !== undefined && typeof customDiff !== 'boolean') {
+    invalid(at, 'customDiff must be a boolean');
+  }
+  if (ignoreDiff === true && customDiff === true) {
+    invalid(at, 'ignoreDiff and customDiff are mutually exclusive');
+  }
   if (!isStringList(value['files'], false)) {
     invalid(at, 'files must be a non-empty array of non-empty glob strings');
   }

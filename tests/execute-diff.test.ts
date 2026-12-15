@@ -560,3 +560,126 @@ test('ignoreDiff group rules evaluate all non-empty groups regardless of diff wh
       : null), expected[group]);
   }
 });
+
+test('customDiff scope rule preserves diff context and evaluates untouched scopes kept by filter', async () => {
+  const project = fixture({
+    'routes.txt': 'route /a -> a_handler.txt:2\nroute /b -> b_handler.txt:2\n',
+    'a_handler.txt': 'ok\nBAD\n',
+    'b_handler.txt': 'ok\nBAD\n',
+  });
+  const observedDiff: boolean[] = [];
+  const filtered: string[] = [];
+  class CrossFileRule extends Rule {
+    files = ['routes.txt'];
+    customDiff = true;
+
+    when(context: ProjectContext): boolean {
+      observedDiff.push(isDiffMode(context));
+      return true;
+    }
+
+    scope = ({ source }: { filepath: string; source: string }, context: ProjectContext) => {
+      observedDiff.push(isDiffMode(context));
+      return lineScopes(source, undefined).filter(match => match.source !== '');
+    };
+
+    filter(subject: ScopeSubject, context: ProjectContext): boolean {
+      observedDiff.push(isDiffMode(context));
+      filtered.push(subject.id);
+      if (!isDiffMode(context)) return true;
+      const targetFile = subject.source.split(' -> ')[1]?.split(':')[0];
+      return targetFile !== undefined && context.changedFiles?.has(targetFile) === true;
+    }
+
+    check = async (subject: Subject, context: CheckContext) => {
+      observedDiff.push(isDiffMode(context));
+      if (subject.kind !== 'scope') return pass();
+      const targetFile = subject.source.split(' -> ')[1]?.split(':')[0];
+      if (targetFile === undefined) return pass();
+      const targetSource = await context.project.readText(targetFile);
+      return targetSource.includes('BAD') ? violation('Handler missing guard') : pass();
+    };
+  }
+  const rule = new CrossFileRule();
+
+  const { report } = await run(rule, project, ['a_handler.txt'], () => true, new Map([
+    ['a_handler.txt', [{ start: 2, end: 2 }]],
+  ]));
+
+  assert.ok(observedDiff.length >= 4 && observedDiff.every(Boolean));
+  assert.deepEqual(filtered, ['line-1', 'line-2']);
+  assert.equal(report.status, 'violation');
+  assert.deepEqual(report.evaluations.map(({ subject, result }) => ({
+    filepath: subject.kind === 'scope' ? subject.filepath : '',
+    id: subject.kind === 'scope' ? subject.id : '',
+    status: result.status,
+  })), [
+    { filepath: 'routes.txt', id: 'line-1', status: 'violation' },
+  ]);
+});
+
+test('customDiff rules see empty diff and can skip cleanly in filter', async () => {
+  const project = fixture({ 'routes.txt': 'route /a -> a_handler.txt:2\n' });
+  class EmptyCustomDiffRule extends Rule {
+    files = ['routes.txt'];
+    customDiff = true;
+
+    filter(subject: ScopeSubject, context: ProjectContext): boolean {
+      assert.equal(isDiffMode(context), true);
+      assert.equal(context.changedFiles?.size, 0);
+      return subject.lines !== undefined && (context.changedFiles?.size ?? 0) > 0;
+    }
+
+    check = () => violation('Should not run on empty diff');
+  }
+
+  const { report } = await run(new EmptyCustomDiffRule(), project, [], () => true, new Map());
+
+  assert.equal(report.status, 'skipped');
+  assert.equal(report.reason, 'no matching subjects');
+});
+
+test('customDiff group rules keep filtered groups even when changed files are outside the group', async () => {
+  const expected = {
+    file: [['src/in/a.txt', ['src/in/a.txt']], ['src/in/b.txt', ['src/in/b.txt']]],
+    folder: [['src/in', ['src/in/a.txt', 'src/in/b.txt']]],
+    project: [['.', ['src/in/a.txt', 'src/in/b.txt']]],
+  } as const;
+  for (const group of ['file', 'folder', 'project'] as const) {
+    const project = fixture({
+      'src/in/a.txt': 'a\n',
+      'src/in/b.txt': 'b\n',
+      'other/dep.txt': 'changed dependency\n',
+    });
+    class CustomDiffGroupRule extends Rule {
+      files = ['**/*.txt'];
+      customDiff = true;
+      readonly checked: Subject[] = [];
+
+      filter(_subject: ScopeSubject, context: ProjectContext): boolean {
+        assert.equal(isDiffMode(context), true);
+        return context.changedFiles?.has('other/dep.txt') === true;
+      }
+
+      check = async (subject: Subject) => {
+        this.checked.push(subject);
+        return pass();
+      };
+    }
+    const rule = new CustomDiffGroupRule();
+    rule.group = group;
+
+    const { report } = await run(
+      rule,
+      project,
+      ['other/dep.txt'],
+      path => path.startsWith('src/'),
+      new Map([['other/dep.txt', [{ start: 1, end: 1 }]]]),
+    );
+
+    assert.equal(report.status, 'pass');
+    assert.deepEqual(rule.checked.map(subject => subject.kind === 'group'
+      ? [subject.group.path, subject.members.map(member => member.filepath)]
+      : null), expected[group]);
+  }
+});
