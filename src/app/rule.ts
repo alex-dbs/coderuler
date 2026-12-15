@@ -216,6 +216,7 @@ export const RULE_BRAND: symbol = Symbol.for('coderuler.Rule');
 export abstract class Rule<T = JsonValue> {
   enabled: boolean = true;
   ignoreDiff: boolean = false;
+  customDiff: boolean = false;
   files: readonly string[] = ['**/*'];
   exclude: readonly string[] = [];
   tags?: readonly string[];

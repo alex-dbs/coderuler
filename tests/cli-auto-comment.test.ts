@@ -414,6 +414,34 @@ test('ignoreDiff rules post inline comments for changed files and global fallbac
   assert.equal(body.includes('<details>'), false);
 });
 
+test('customDiff rules post global fallback comments when triggered on an unchanged route file', async context => {
+  const target = repository('custom-diff-fallback', {
+    policy: `import { Rule, isDiffMode, violation } from '@alex-dbs/coderuler';
+import type { ProjectContext, ScopeSubject } from '@alex-dbs/coderuler';
+export default class Policy extends Rule {
+  files = ['src/two.txt'];
+  customDiff = true;
+  comment = ${JSON.stringify(CUSTOM)};
+  scope = ({ source }) => [{ id: 'route', source, lines: { start: 2, end: 3 } }];
+  filter(_subject: ScopeSubject, context: ProjectContext): boolean {
+    return !isDiffMode(context) || context.changedFiles?.has('src/one.txt') === true;
+  }
+  check = () => violation('unchanged route triggered by handler diff');
+}`,
+  }, false);
+  writeFile(join(target.cwd, 'src/one.txt'), 'HEADER\nBAD SOURCE-SECRET\nBAD SOURCE-SECRET\nFOOTER\n');
+  git(target, 'add', '--all');
+  git(target, 'commit', '-m', 'PR changes');
+  const fixture = { ...target, head: git(target, 'rev-parse', 'HEAD') };
+  const requests = await github(context, fixture);
+  const result = await check(fixture, ['--diff', '--base', fixture.base, '--auto-comment']);
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.deepEqual(posts(requests).map(request => request.url), ['/repos/owner/project/issues/42/comments']);
+  const body = fallback(requests);
+  assert.equal(body, `## CodeRuler violations\n\n- **policy** — src/two\\.txt:2\\-3\n\n${CUSTOM}\n`);
+});
+
 test('a line-less custom scope falls back to a global comment with redacted source details', async context => {
   const token = 'supersecretgithubtoken';
   const lineLess = scoped(

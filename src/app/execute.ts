@@ -450,6 +450,7 @@ async function executeRun(
     const selectionStartedAt = performance.now();
     const rule = entry.rule as Rule<JsonValue>;
     const ignoreDiff = rule.ignoreDiff === true;
+    const customDiff = rule.customDiff === true;
     const { name, ruleFile } = entry;
     emit({ type: 'rule', name, ruleFile });
 
@@ -512,7 +513,7 @@ async function executeRun(
       ...(gateReason === undefined ? {} : { reason: gateReason }),
     });
 
-    const changedOnly = !ignoreDiff && (rule.group === 'scope' || rule.group === 'file');
+    const changedOnly = !ignoreDiff && !customDiff && (rule.group === 'scope' || rule.group === 'file');
     let selected: readonly ScopeSubject<JsonValue>[];
     try {
       const raw = await rule.select.call(rule, selectionContextFor(name, changedOnly, ignoreDiff));
@@ -528,7 +529,7 @@ async function executeRun(
     const kept: ScopeSubject<JsonValue>[] = [];
     try {
       for (const subject of selected) {
-        if (!ignoreDiff && rule.group === 'scope' && !touchesChange(subject)) {
+        if (!ignoreDiff && !customDiff && rule.group === 'scope' && !touchesChange(subject)) {
           emit({ type: 'scope', name, subject, accepted: false, reason: 'unchanged lines' });
           continue;
         }
@@ -563,7 +564,7 @@ async function executeRun(
     const grouping: Grouping = plan.rule.group;
     try {
       const subjects = groupSubjects(plan.subjects, grouping);
-      plan.evaluationSubjects = changedPaths === undefined || plan.rule.ignoreDiff === true
+      plan.evaluationSubjects = changedPaths === undefined || plan.rule.ignoreDiff === true || plan.rule.customDiff === true
         ? subjects
         : subjects.filter(subject => subject.kind === 'scope' || groupChanged(subject, changedPaths));
       for (const subject of plan.evaluationSubjects) {

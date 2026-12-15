@@ -27,6 +27,7 @@ A shared Git repository is a good way to distribute company-wide rules across pr
 | --- | --- | --- |
 | `enabled: boolean` | `true` | Disable evaluation without bypassing structural validation |
 | `ignoreDiff: boolean` | `false` | Bypass `--diff` and `--pr` filtering to evaluate all matching code |
+| `customDiff: boolean` | `false` | Bypass engine `--diff` and `--pr` pre-filtering while keeping diff context; cannot be `true` with `ignoreDiff: true` |
 | `files: readonly string[]` | `['**/*']` | Nonempty root-relative glob list |
 | `exclude: readonly string[]` | `[]` | Remove matching paths, even if included by `files` |
 | `tags?: readonly string[]` | Absent | Labels used by `check --tags` and `--exclude-tags` |

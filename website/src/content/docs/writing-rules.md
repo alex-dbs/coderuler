@@ -172,9 +172,11 @@ Both values are `undefined` when no diff was collected. `isDiffMode(context)` re
 
 `ignoreDiff = true` bypasses diff mode for that rule. Both values stay `undefined`, so `isDiffMode(context)` returns `false`.
 
-Scope rules already run only on scopes that overlap a changed range. Use `isInDiff` in `filter` only for custom selectors, which are not narrowed by line. It returns `false` when diff ranges or scope line data are unavailable.
+`customDiff = true` skips engine `--diff` and `--pr` pre-filtering while keeping `changedFiles` and `changedLines` in `context` so `when`, `select`, or `filter` can evaluate cross-file changes itself.
 
-Custom selectors are not narrowed by line. Use `isDiffMode` with `isInDiff` in `filter` to keep changed-line scopes and full scans:
+By default, the engine keeps only scopes that overlap a changed line. With `customDiff = true`, it keeps all selected scopes, including scopes from built-in selectors. Use `isInDiff` in `filter` with any selector when you want to keep only changed-line scopes; it returns `false` when diff ranges or scope line data are unavailable.
+
+For a custom selector, use `isDiffMode` with `isInDiff` in `filter` to keep changed-line scopes in diff mode and all scopes otherwise:
 
 ```ts
 import {
