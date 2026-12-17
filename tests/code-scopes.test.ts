@@ -586,7 +586,14 @@ console.log(JSON.stringify({ host, diagnostic }));
 `;
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value === undefined || key.startsWith('CR_') || key.startsWith('TYPESAFE_')) continue;
+    if (
+      value === undefined ||
+      key.startsWith('CR_') ||
+      key.startsWith('TYPESAFE_') ||
+      key.startsWith('OPENAI_') ||
+      key.startsWith('GEMINI_') ||
+      key.startsWith('GOOGLE_')
+    ) continue;
     env[key] = value;
   }
   const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {

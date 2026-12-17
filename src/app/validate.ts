@@ -36,8 +36,8 @@ function isStringList(value: unknown, allowEmpty: boolean): boolean {
 
 function validateSettings(settings: Record<string, unknown>, at: string): void {
   const backend = settings['backend'];
-  if (backend !== undefined && backend !== 'jev' && backend !== 'openai') {
-    invalid(at, 'settings.backend must be "jev" or "openai"');
+  if (backend !== undefined && backend !== 'jev' && backend !== 'openai' && backend !== 'gemini') {
+    invalid(at, 'settings.backend must be "jev", "openai", or "gemini"');
   }
 
   const model = settings['model'];

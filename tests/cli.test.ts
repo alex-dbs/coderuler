@@ -1411,6 +1411,65 @@ export default class OpenAI extends Rule {
   assert.equal(fixture.requests.length, 3);
 });
 
+test('check selects Gemini from a rule setting and reports Gemini outcomes', async () => {
+  const target = sandbox.isolated('check-ai-gemini');
+  writeFiles(target, { 'src/one.txt': 'SOURCE-TEXT-ONE' });
+  writeRule(target, 'gemini', `
+import { Rule, ai } from '@alex-dbs/coderuler';
+
+export default class Gemini extends Rule {
+  files = ['src/**/*.txt'];
+  settings = { backend: 'gemini' as const };
+  check = ai({ rule: 'Files must be tidy.' });
+}
+`);
+  const fixture = await decisionFixture();
+  const env = {
+    CR_BACKEND: 'jev',
+    GEMINI_API_KEY: fixture.apiKey,
+    GEMINI_BASE_URL: `${fixture.baseUrl}/v1beta`,
+  };
+  const reply = (probability: number) => ({
+    body: JSON.stringify({
+      answers: {
+        follows_instructions: { type: 'noul', noul: probability, confidence: probability },
+      },
+      usage: { total_input_tokens: 11, total_output_tokens: 0 },
+    }),
+  });
+
+  fixture.answer = () => reply(0.9);
+  const passing = await runCli(['check', '--json', '--output-all'], target, env);
+  assert.equal(passing.status, 0, passing.stderr);
+  const passingReport = reportNamed(parseCheckOutput(passing, 'Gemini pass'), 'gemini', 'Gemini pass');
+  assert.deepEqual(passingReport.evaluations[0]!.result, {
+    status: 'pass',
+    probability: 0.9,
+    threshold: 0.4,
+    model: 'gemini-decision-2',
+    usage: {
+      calls: 1,
+      unreportedCalls: 0,
+      inputTokens: 11,
+      outputTokens: 0,
+      inputCost: 11 * 0.10 / 1_000_000,
+      outputCost: 0,
+    },
+  });
+  assert.equal(fixture.requests.length, 1);
+  assert.equal(fixture.requests[0]!.path, '/v1beta/decisions');
+  assert.equal(fixture.requests[0]!.headers['x-goog-api-key'], fixture.apiKey);
+
+  fixture.answer = () => reply(0.4);
+  const violating = await runCli(['check', '--json', '--output-all'], target, env);
+  assert.equal(violating.status, 1, violating.stderr);
+  const violatingReport = reportNamed(parseCheckOutput(violating, 'Gemini equality'), 'gemini', 'Gemini equality');
+  assert.equal(violatingReport.evaluations[0]!.result.status, 'violation');
+  assert.equal(violatingReport.evaluations[0]!.result.probability, 0.4);
+  assert.equal(fixture.requests.length, 2);
+  assert.equal(fixture.requests[1]!.headers['x-goog-api-key'], fixture.apiKey);
+});
+
 test('check and inspect report the effective flag, rule, environment and default AI thresholds', async () => {
   const target = sandbox.isolated('check-thresholds');
   writeFiles(target, { 'src/one.txt': 'SOURCE-TEXT-ONE' });

@@ -1,3 +1,4 @@
+import { GeminiAdapter, parseGeminiEndpoint } from '../adapter/decision/gemini.js';
 import { JevAdapter } from '../adapter/decision/jev.js';
 import { OpenAIAdapter } from '../adapter/decision/openai.js';
 import type { DecisionRuntime } from '../app/ports.js';
@@ -8,14 +9,17 @@ const DEFAULT_MODEL = 'jev-latest';
 const DEFAULT_BASE_URL = 'https://api.typesafe.ai';
 const OPENAI_DEFAULT_MODEL = 'gpt-6-luna';
 const OPENAI_DEFAULT_BASE_URL = 'https://api.openai.com/v1';
+const GEMINI_DEFAULT_MODEL = 'gemini-decision-2';
 const DEFAULT_THRESHOLD = 0.4;
 const DEFAULT_INPUT_COST_PER_MILLION = 0.042;
 const OPENAI_DEFAULT_INPUT_COST_PER_MILLION = 0.10;
+const GEMINI_DEFAULT_INPUT_COST_PER_MILLION = 0.10;
 const DEFAULT_OUTPUT_COST_PER_MILLION = 0;
 const THRESHOLD_MESSAGE = 'must be a number between 0 and 1';
 const DECIMAL = /^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$/;
 
 type Env = Readonly<Record<string, string | undefined>>;
+type Backend = NonNullable<RuleSettings['backend']>;
 
 function validateThreshold(value: number, label: string): number {
   if (!Number.isFinite(value) || value < 0 || value > 1) {
@@ -60,6 +64,22 @@ function setting(env: Env, name: string): string | undefined {
   return trimmed;
 }
 
+function parseBackend(value: string): Backend {
+  if (value === 'jev' || value === 'openai' || value === 'gemini') return value;
+  throw new Error(`Unknown decision backend '${value}'; supported backends: jev, openai, gemini`);
+}
+
+function defaultInputCost(backend: Backend): number {
+  switch (backend) {
+    case 'gemini':
+      return GEMINI_DEFAULT_INPUT_COST_PER_MILLION;
+    case 'openai':
+      return OPENAI_DEFAULT_INPUT_COST_PER_MILLION;
+    case 'jev':
+      return DEFAULT_INPUT_COST_PER_MILLION;
+  }
+}
+
 export function createDecisionResolver(
   env: Env,
   thresholdOverride?: number,
@@ -72,12 +92,7 @@ export function createDecisionResolver(
   if (outputOverride !== undefined) validatePrice(outputOverride, '--output-cost-per-million');
 
   return settings => {
-    const backend = settings.backend ?? setting(env, 'CR_BACKEND') ?? DEFAULT_BACKEND;
-    if (backend !== 'jev' && backend !== 'openai') {
-      throw new Error(`Unknown decision backend '${backend}'; supported backends: jev, openai`);
-    }
-    const isOpenAI = backend === 'openai';
-
+    const backend = parseBackend(settings.backend ?? setting(env, 'CR_BACKEND') ?? DEFAULT_BACKEND);
     let threshold: number;
     if (flagThreshold !== undefined) {
       threshold = flagThreshold;
@@ -97,13 +112,38 @@ export function createDecisionResolver(
     const pricing: TokenPricing = {
       inputCostPerMillion: price(
         inputOverride, settings.inputCostPerMillion, env, 'CR_INPUT_COST_PER_MILLION',
-        isOpenAI ? OPENAI_DEFAULT_INPUT_COST_PER_MILLION : DEFAULT_INPUT_COST_PER_MILLION,
+        defaultInputCost(backend),
       ),
       outputCostPerMillion: price(
         outputOverride, settings.outputCostPerMillion, env, 'CR_OUTPUT_COST_PER_MILLION', DEFAULT_OUTPUT_COST_PER_MILLION,
       ),
     };
 
+    if (backend === 'gemini') {
+      const model = settings.model ?? setting(env, 'GEMINI_DEFAULT_MODEL') ?? GEMINI_DEFAULT_MODEL;
+      const endpoint = parseGeminiEndpoint(
+        setting(env, 'GEMINI_BASE_URL'),
+        setting(env, 'GOOGLE_CLOUD_PROJECT'),
+        setting(env, 'GOOGLE_CLOUD_LOCATION'),
+      );
+      const apiKey = endpoint.vertexai
+        ? undefined
+        : setting(env, 'GEMINI_API_KEY') ?? setting(env, 'GOOGLE_API_KEY');
+      if (!endpoint.vertexai && apiKey === undefined) {
+        throw new Error('No decision API key: set GEMINI_API_KEY');
+      }
+      return {
+        backend: new GeminiAdapter({
+          model,
+          ...endpoint,
+          ...(apiKey === undefined ? {} : { apiKey }),
+        }),
+        threshold,
+        pricing,
+      };
+    }
+
+    const isOpenAI = backend === 'openai';
     const model = settings.model ??
       setting(env, isOpenAI ? 'OPENAI_DEFAULT_MODEL' : 'TYPESAFE_DEFAULT_MODEL') ??
       (isOpenAI ? OPENAI_DEFAULT_MODEL : DEFAULT_MODEL);
