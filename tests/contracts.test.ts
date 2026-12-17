@@ -456,6 +456,7 @@ test('validateRule accepts structurally valid rules in every grouping and settin
     brandedRule({ settings: { backend: 'jev', model: 'jev-latest', threshold: 0 } }),
     brandedRule({ settings: { backend: 'jev', model: 'jev-latest', threshold: 1 } }),
     brandedRule({ settings: { backend: 'openai', model: 'gpt-6-luna' } }),
+    brandedRule({ settings: { backend: 'gemini', model: 'gemini-decision-2' } }),
     brandedRule({ settings: { inputCostPerMillion: 0, outputCostPerMillion: Number.MAX_VALUE } }),
   ];
 
@@ -467,7 +468,7 @@ test('validateRule accepts structurally valid rules in every grouping and settin
 test('validateRule reports the supported decision backends', () => {
   assert.throws(
     () => validateRule(brandedRule({ settings: { backend: 'other' } }), RULE_FILE),
-    { message: /settings\.backend must be "jev" or "openai"/ },
+    { message: /settings\.backend must be "jev", "openai", or "gemini"/ },
   );
 });
 

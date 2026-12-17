@@ -1,6 +1,6 @@
 ---
 title: AI checks
-description: Configure optional Jev and OpenAI checks, customize selected input, and understand decisions and cost.
+description: Configure optional Jev, OpenAI, and Gemini checks, customize selected input, and understand decisions and cost.
 section: Build rules
 order: 7
 ---
@@ -9,9 +9,9 @@ order: 7
 
 Use AI when a policy needs judgment about meaning that deterministic code cannot express. Keep file selection, required-data checks, and applicability deterministic.
 
-Jev from [Typesafe](https://typesafe.ai/) is the default AI backend. You can also select OpenAI. AI is optional, and deterministic rules do not need an API key.
+Jev from [Typesafe](https://typesafe.ai/) is the default AI backend. You can also select OpenAI or Gemini. AI is optional, and deterministic rules do not need an API key.
 
-CodeRuler reads only the selected backend's configuration when an AI call runs. Deterministic checks and skipped or filtered rules do not need either provider's key.
+CodeRuler reads only the selected backend's configuration when an AI call runs. Deterministic checks and skipped or filtered rules do not need any provider's key.
 
 ## Configure the service
 
@@ -30,6 +30,24 @@ export OPENAI_API_KEY='your-api-key'
 export OPENAI_DEFAULT_MODEL='gpt-6-luna'
 ```
 
+For Gemini API, set:
+
+```sh
+export CR_BACKEND='gemini'
+export GEMINI_API_KEY='your-api-key'
+export GEMINI_DEFAULT_MODEL='gemini-decision-2'
+```
+
+For Vertex AI, use Google Application Default Credentials and set:
+
+```sh
+export CR_BACKEND='gemini'
+export GOOGLE_CLOUD_PROJECT='your-project-id'
+export GOOGLE_CLOUD_LOCATION='eu'
+```
+
+You can also set `GEMINI_BASE_URL` to a full Vertex AI project endpoint.
+
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
 | `TYPESAFE_API_KEY` | None | Jev credential, read only when Jev is selected and an AI call runs |
@@ -38,7 +56,12 @@ export OPENAI_DEFAULT_MODEL='gpt-6-luna'
 | `OPENAI_API_KEY` | None | OpenAI credential, read only when OpenAI is selected and an AI call runs |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI service base URL |
 | `OPENAI_DEFAULT_MODEL` | `gpt-6-luna` | OpenAI default model |
-| `CR_BACKEND` | `jev` | Backend: `jev` or `openai` |
+| `CR_BACKEND` | `jev` | Backend: `jev`, `openai`, or `gemini` |
+| `GEMINI_API_KEY` | None | Gemini API credential, read only when Gemini API is selected and an AI call runs |
+| `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com` (Gemini API); derived from `GOOGLE_CLOUD_LOCATION` (Vertex AI) | Gemini API or Vertex AI project endpoint |
+| `GEMINI_DEFAULT_MODEL` | `gemini-decision-2` | Gemini default model |
+| `GOOGLE_CLOUD_PROJECT` | None | Google Cloud project for Vertex AI |
+| `GOOGLE_CLOUD_LOCATION` | `global` | Vertex AI location; requires `GOOGLE_CLOUD_PROJECT` |
 | `CR_THRESHOLD` | `0.4` | Decision threshold |
 | `CR_INPUT_COST_PER_MILLION` | Selected provider default | Estimated USD per million input tokens |
 | `CR_OUTPUT_COST_PER_MILLION` | `0` | Estimated USD per million output tokens |
@@ -119,17 +142,17 @@ The [Go dereference guard](https://github.com/alex-dbs/coderuler/blob/main/.code
 
 ## Understand decisions and precedence
 
-Jev and OpenAI return a probability of compliance. A probability of `1` means compliant, and `0` means noncompliant. The threshold is the cutoff for a passing result. A result passes only when its probability is strictly greater than the effective threshold. Equality is a violation.
+Jev, OpenAI, and Gemini return a probability of compliance. A probability of `1` means compliant, and `0` means noncompliant. The threshold is the cutoff for a passing result. A result passes only when its probability is strictly greater than the effective threshold. Equality is a violation.
 
 Threshold precedence is CLI `check --threshold` → rule `settings.threshold` → `CR_THRESHOLD` → `0.4`. The threshold must be finite and between `0` and `1`.
 
-`RuleSettings.backend` supports `'jev'` and `'openai'`. Backend precedence is rule setting → `CR_BACKEND` → `jev`. Model precedence is rule setting → the selected provider's model variable → its default. Jev uses `TYPESAFE_DEFAULT_MODEL` and defaults to `jev-latest`; OpenAI uses `OPENAI_DEFAULT_MODEL` and defaults to `gpt-6-luna`. Set `model`, `threshold`, `inputCostPerMillion`, and `outputCostPerMillion` on a rule to override defaults.
+`RuleSettings.backend` supports `'jev'`, `'openai'`, and `'gemini'`. Backend precedence is rule setting → `CR_BACKEND` → `jev`. Model precedence is rule setting → the selected provider's model variable → its default. Jev uses `TYPESAFE_DEFAULT_MODEL` and defaults to `jev-latest`; OpenAI uses `OPENAI_DEFAULT_MODEL` and defaults to `gpt-6-luna`; Gemini uses `GEMINI_DEFAULT_MODEL` and defaults to `gemini-decision-2`. Set `model`, `threshold`, `inputCostPerMillion`, and `outputCostPerMillion` on a rule to override defaults.
 
 ## Cost
 
 Costs depend on the provider, model, input size, and billing terms. Configured token prices produce estimates, not a billing guarantee. They do not change the decision.
 
-Default input prices are `$0.042` per million tokens for Jev and `$0.10` for OpenAI. Both providers default to `$0` per million output tokens.
+Default input prices are `$0.042` per million tokens for Jev, `$0.10` for OpenAI, and `$0.10` for Gemini. All three providers default to `$0` per million output tokens.
 
 Inspection reports calls, unreported calls, token counts, and estimated input/output costs. Missing provider counts remain unreported. Totals cover reported usage only. Price precedence is inspection override → rule setting → `CR_INPUT_COST_PER_MILLION` or `CR_OUTPUT_COST_PER_MILLION` → selected provider default. Override inspection prices with `--input-cost-per-million` and `--output-cost-per-million`.
 

@@ -317,6 +317,131 @@ export default class Example extends Rule {
   });
 });
 
+test('inspect Gemini JSON redacts credentials and preserves decision results', async () => {
+  const secret = 'loop"back\\key';
+  const escapedSecret = JSON.stringify(secret).slice(1, -1);
+  const backend = await fixture({ apiKey: secret });
+  const rule = `import { Rule, ai } from '@alex-dbs/coderuler';
+export default class Example extends Rule {
+  files = ['src/*.txt'];
+  check = ai({
+    instruction: ${JSON.stringify(`All source should be tidy; credential marker ${secret} must stay private.`)},
+    examples: {
+      good: [${JSON.stringify(`clean sample ${secret}`)}],
+      bad: [${JSON.stringify(`messy sample ${secret}`)}],
+    },
+  });
+}
+`;
+  const target = project('gemini-redaction', rule, `source ${secret}`);
+  const overrides = {
+    CR_BACKEND: 'gemini',
+    GEMINI_API_KEY: secret,
+    GEMINI_BASE_URL: `${backend.baseUrl}/v1beta`,
+  };
+  backend.answer = () => ({
+    body: JSON.stringify({
+      answers: { follows_instructions: { type: 'noul', noul: 0.9, confidence: 0.9 } },
+      usage: { total_input_tokens: 11, total_output_tokens: 4 },
+    }),
+  });
+
+  const result = await runCli(['inspect', 'example', '--json'], target, overrides);
+  assert.equal(result.status, 0, result.stderr);
+  const document = inspection(result, '--json');
+  const request = document.events.find(event => event.type === 'request');
+  const response = document.events.find(event => event.type === 'response');
+  assert.ok(request?.type === 'request');
+  assert.ok(response?.type === 'response');
+  assert.equal(response.status, 200);
+
+  const wire = asMapping(backend.requests.at(-1)?.body, 'Gemini wire request');
+  const wireInput = wire['input'];
+  assert.ok(typeof wireInput === 'string');
+  assert.ok(wireInput.includes(escapedSecret));
+  const wireQuestions = asMapping(wire['questions'], 'Gemini wire questions');
+  const wireQuestion = asMapping(wireQuestions['follows_instructions'], 'Gemini wire question');
+  const wireInstructions = wireQuestion['instructions'];
+  assert.ok(typeof wireInstructions === 'string');
+  assert.ok(wireInstructions.includes(secret));
+  assert.ok(wireInstructions.includes(JSON.stringify([`clean sample ${secret}`])));
+  assert.ok(wireInstructions.includes(JSON.stringify([`messy sample ${secret}`])));
+
+  const observedRequest = asMapping(JSON.parse(request.body), 'observed Gemini request');
+  const observedInput = observedRequest['input'];
+  assert.ok(typeof observedInput === 'string');
+  const observedState = JSON.parse(observedInput) as unknown;
+  const serializedState = JSON.stringify(observedState);
+  assert.ok(serializedState.includes('[REDACTED]'));
+  assert.equal(serializedState.includes(secret), false);
+  assert.equal(serializedState.includes(escapedSecret), false);
+  const observedQuestions = asMapping(observedRequest['questions'], 'observed Gemini questions');
+  const observedQuestion = asMapping(observedQuestions['follows_instructions'], 'observed Gemini question');
+  const observedInstructions = observedQuestion['instructions'];
+  assert.ok(typeof observedInstructions === 'string');
+  assert.ok(observedInstructions.includes('All source should be tidy'));
+  assert.ok(observedInstructions.includes('clean sample [REDACTED]'));
+  assert.ok(observedInstructions.includes('messy sample [REDACTED]'));
+
+  for (const body of document.events.flatMap(event =>
+    event.type === 'request' || event.type === 'response' ? [event.body] : [])) {
+    assert.equal(body.includes(secret), false);
+    assert.equal(body.includes(escapedSecret), false);
+  }
+  for (const output of [result.stdout, result.stderr]) {
+    assert.equal(output.includes(secret), false);
+    assert.equal(output.includes(escapedSecret), false);
+  }
+  assert.ok(result.stdout.includes('[REDACTED]'));
+
+  const report = document.reports[0]!;
+  assert.equal(report.status, 'pass');
+  const decision = report.evaluations[0]!.result;
+  assert.equal(decision.status, 'pass');
+  assert.equal(decision.model, 'gemini-decision-2');
+  assert.deepEqual(decision.usage, {
+    calls: 1, unreportedCalls: 0,
+    inputTokens: 11, outputTokens: 4,
+    inputCost: 11 * 0.10 / 1e6, outputCost: 0,
+  });
+});
+
+test('inspect Gemini HTTP diagnostics do not expose credentials', async () => {
+  const secret = 'loop"back\\key';
+  const escapedSecret = JSON.stringify(secret).slice(1, -1);
+  const backend = await fixture({ apiKey: secret });
+  const rule = `import { Rule, ai } from '@alex-dbs/coderuler';
+export default class Example extends Rule {
+  files = ['src/*.txt'];
+  check = ai({ instruction: ${JSON.stringify(`Keep this credential private: ${secret}`)} });
+}
+`;
+  const target = project('gemini-http-diagnostic', rule, `source ${secret}`);
+  const overrides = {
+    CR_BACKEND: 'gemini',
+    GEMINI_API_KEY: secret,
+    GEMINI_BASE_URL: `${backend.baseUrl}/v1beta`,
+  };
+  backend.answer = () => ({
+    status: 503,
+    body: JSON.stringify({ error: { message: `upstream echoed ${secret}`, type: 'server_error' } }),
+  });
+
+  const result = await runCli(['inspect', 'example', '--json'], target, overrides);
+  assert.equal(result.status, 2, result.stderr);
+  const document = inspection(result, '--json');
+  assert.match(document.error ?? '', /HTTP 503/);
+  const response = document.events.find(event => event.type === 'response');
+  assert.ok(response?.type === 'response');
+  assert.equal(response.status, 503);
+  assert.ok(response.body.includes('[REDACTED]'));
+  for (const output of [document.error ?? '', result.stdout, result.stderr, response.body]) {
+    assert.equal(output.includes(secret), false);
+    assert.equal(output.includes(escapedSecret), false);
+  }
+  assert.deepEqual(document.reports, []);
+});
+
 test('inspect OpenAI HTTP diagnostics do not expose credentials', async () => {
   const secret = 'loop"back\\key';
   const escapedSecret = JSON.stringify(secret).slice(1, -1);

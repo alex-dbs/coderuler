@@ -107,7 +107,7 @@ Group checks receive `subject.kind === 'group'` and `subject.members`. One group
 
 ## AI settings and GitHub comments
 
-`RuleSettings` supports `backend: 'jev'`, `model`, `threshold`, `inputCostPerMillion`, and `outputCostPerMillion`. See [AI checks](/docs/ai-checks/) for defaults and precedence.
+`RuleSettings` supports `backend` (`'jev'`, `'openai'`, or `'gemini'`), `model`, `threshold`, `inputCostPerMillion`, and `outputCostPerMillion`.
 
 `comment` can be a nonblank Markdown string or a callback. The callback receives the evaluated subject and normalized check result. It returns a string or a promise for a string, and runs once for each violating evaluation. A normal function receives the rule instance as `this`.
 

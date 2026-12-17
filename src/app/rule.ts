@@ -109,7 +109,7 @@ export type Grouping =
   | { readonly by: 'folder'; readonly level: number };
 
 export interface RuleSettings {
-  readonly backend?: 'jev' | 'openai';
+  readonly backend?: 'jev' | 'openai' | 'gemini';
   readonly model?: string;
   readonly threshold?: number;
   readonly inputCostPerMillion?: number;

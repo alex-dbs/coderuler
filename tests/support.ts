@@ -82,7 +82,9 @@ function withoutInheritedOverrides(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv
       name === 'FORCE_COLOR' ||
       name.startsWith('CR_') ||
       name.startsWith('TYPESAFE_') ||
-      name.startsWith('OPENAI_')
+      name.startsWith('OPENAI_') ||
+      name.startsWith('GEMINI_') ||
+      name.startsWith('GOOGLE_')
     ) continue;
     if (name.toLowerCase().endsWith('proxy')) continue;
     env[name] = value;

@@ -440,7 +440,7 @@ test('selects OpenAI via CR_BACKEND and keeps Jev as the default with rule overr
 test('rejects unknown environment backends with the supported values', () => {
   assert.throws(
     () => createDecisionResolver({ CR_BACKEND: 'other' })({}),
-    { message: "Unknown decision backend 'other'; supported backends: jev, openai" },
+    { message: "Unknown decision backend 'other'; supported backends: jev, openai, gemini" },
   );
 });
 
