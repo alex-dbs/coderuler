@@ -52,12 +52,11 @@ Omitted/`undefined` options retain defaults; explicit `null` is invalid for stru
 
 ### ast-grep queries
 
-Use `scopes.astGrep` to select code by syntax. The [official ast-grep documentation](https://ast-grep.github.io/) is authoritative for query syntax and behavior. This reference covers the CodeRuler integration.
+Use `scopes.astGrep` to select code by syntax. In a pattern, `$NAME` matches one node and `$$$ARGS` matches zero or more nodes.
 
-- For patterns and captures, read [pattern syntax](https://ast-grep.github.io/guide/pattern-syntax). `$NAME` matches one node, and `$$$ARGS` matches zero or more nodes.
-- For node kinds, relations, and logical composition, read the [rule object reference](https://ast-grep.github.io/reference/rule).
-- For unfamiliar syntax, use the [playground](https://ast-grep.github.io/playground.html) to inspect node kinds and try the query against realistic code.
-- For custom node traversal beyond built-in selection, call `parseAst(language, source)` from `@alex-dbs/coderuler` and read the [JavaScript API](https://ast-grep.github.io/guide/api-usage/js-api). It resolves the same bundled languages and aliases as `scopes.astGrep` and returns an `SgRoot` (`range()` positions are 0-based; add `1` for LSP calls).
+The [official ast-grep documentation](https://ast-grep.github.io/).
+
+To identify unfamiliar node kinds or traverse a tree, call `parseAst(language, source)` from `@alex-dbs/coderuler`. It uses the same languages and aliases as `scopes.astGrep` and returns an `SgRoot`. Its `range()` positions start at 0. Add 1 to both line and column for language server calls.
 
 Choose the source language, then start with a `pattern` or `kind`. Add `has`/`inside` for structural context and `all`/`any`/`not` for composition. Relational searches default to immediate neighbors. Use `stopBy: 'end'` when the search must reach deeper descendants or ancestors.
 
@@ -71,6 +70,54 @@ scope = scopes.astGrep({
 ```
 
 This selects calls with any number of arguments. Read `subject.source` and `subject.captures.ARGS` in the check. CodeRuler omits empty captures, so `ARGS` is absent for `console.log()`. Use `coderuler inspect` to confirm matches on project files, then test the policy through the workflow in [SKILL.md](SKILL.md).
+
+### Code entry points and navigation
+
+Suppose a Go project requires loops to call `Close()` directly instead of deferring the call. Start with functions and methods that contain a loop with a `Close()` call:
+
+```ts
+files = ['**/*.go'];
+scope = scopes.astGrep({
+  language: 'go',
+  rule: {
+    any: [{ kind: 'function_declaration' }, { kind: 'method_declaration' }],
+    has: {
+      kind: 'for_statement',
+      stopBy: 'end',
+      has: {
+        pattern: '$HANDLE.Close()',
+        stopBy: 'end',
+      },
+    },
+  },
+});
+```
+
+Each `stopBy: 'end'` searches nested syntax. The selector returns the whole declaration. Inside it, look for a `defer_statement` around the call within the loop. Stop at the enclosing function. There are no calls to follow, so the call depth is 0.
+
+Both examples reach the check. Only the second defers the close:
+
+```go
+package files
+
+import "os"
+
+func closeNow(files []*os.File) {
+    for _, f := range files {
+        f.Close()
+    }
+}
+
+func closeLater(files []*os.File) {
+    for _, f := range files {
+        defer f.Close()
+    }
+}
+```
+
+Now suppose a different policy requires `submit` to reach `audit` within two project calls. Match `func submit() { $$$BODY }` and use [LSP navigation](#context-helpers) to follow the functions it calls. Start at `submit` with `context.goLsp.callees(target, { depth: 2 })`. This excludes dependencies.
+
+The path `submit → save → audit` passes. If the only path is `submit → save → commit → audit`, the third call falls outside the limit. The policy sets the depth in this example.
 
 ### AST and TypeScript/TSX
 
@@ -171,6 +218,49 @@ export const tests = [
 ```
 
 The rule name is `proto-route-version`, saved as `.coderuler/proto-route-version.rule.ts`.
+
+## Replica count example
+
+This complete example requires at least two replicas whenever `spec.replicas` is an integer:
+
+```ts
+import { Rule, pass, scopes, test, violation } from '@alex-dbs/coderuler';
+import type { Evaluator, ScopeSubject } from '@alex-dbs/coderuler';
+
+type Deployment = { replicas: number };
+
+export default class ReplicaFloor extends Rule<Deployment> {
+  files = ['deploy/**/*.yml'];
+  scope = scopes.yaml<Deployment>({ path: '$.spec' });
+
+  filter({ data }: ScopeSubject<Deployment>) {
+    return {
+      applies: data !== null && typeof data === 'object'
+        && Number.isInteger(data.replicas),
+      reason: 'Requires an integer spec.replicas',
+    };
+  }
+
+  check: Evaluator<Deployment> = subject => {
+    const { replicas } = (subject as ScopeSubject<Deployment>).data!;
+    return replicas >= 2 ? pass() : violation(`Set spec.replicas to at least 2; found ${replicas}`);
+  };
+}
+
+export const tests = [
+  test('the minimum replica count passes').withFiles({
+    'deploy/api.yml': { spec: { replicas: 2 } },
+  }).passes(),
+  test('one replica violates').withFiles({
+    'deploy/api.yml': { spec: { replicas: 1 } },
+  }).violates(),
+  test('zero is a real value, not missing data').withFiles({
+    'deploy/api.yml': { spec: { replicas: 0 } },
+  }).violates(),
+];
+```
+
+Save it as `.coderuler/k8s-replica-floor.rule.ts`. The scope cast reflects the fixed default `group = 'scope'`; the non-null assertion reflects the filter's required-data precondition. A TypeScript generic describes expected data; the filter still establishes that shape at runtime. If a missing or malformed field is itself a violation, select its enclosing object and check that requirement instead of filtering it away.
 
 ## Custom scope, selection, and filters
 
