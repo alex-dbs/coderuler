@@ -11,13 +11,13 @@ Continuous integration (CI) runs saved rules on each change. Separate determinis
 
 ## Install the CLI
 
-Install CodeRuler globally:
+If you run the CLI directly, install CodeRuler globally. The GitHub action installs the published npm package.
 
 ```sh
 npm install -g @alex-dbs/coderuler
 ```
 
-Commit your rules and any `.coderuler/coderuler.lock`. If your rules use managed npm packages, run `coderuler deps sync` before the check.
+Commit your rules and any `.coderuler/coderuler.lock`. `coderuler check` restores missing locked dependencies.
 
 Dependency installs and missing-package restoration run install scripts covered in [Install scripts](/docs/dependencies/#install-scripts).
 
@@ -27,33 +27,69 @@ Save this workflow under `.github/workflows/coderuler.yml` in your project:
 
 ```yaml
 name: CodeRuler
-
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
-  rules:
+  check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.15.0'
-      - run: npm install -g @alex-dbs/coderuler
-      - run: coderuler check
+          persist-credentials: false
+      - uses: alex-dbs/coderuler@main
 ```
 
-Node.js must satisfy `^24.15.0 || >=26.0.0`. `check` discovers your saved rules. Any selected AI checks run live, so keep them separate from offline rules.
+The `uses:` ref selects the action. To pin it, replace `@main` with a release tag or commit SHA that contains `action.yml`. The action installs the CLI from npm with the `latest` tag by default. To pin the CLI, set `coderuler-version: '1.14.1'`, for example.
 
-A check violation fails the job with status `1`. Command failures use status `2`.
+`node-version` accepts a version range such as `^24.15.0`. For a basic version such as the default `26`, the action runs `actions/setup-node` only when the runner lacks npm or a Node.js version with that major version. Otherwise, it uses the installed Node.js.
 
-Rules and npm installation scripts are executable code. Run untrusted contributions only under your repository's security policy. Do not expose privileged secrets to untrusted changes.
+By default, CodeRuler checks changes (`diff: true`) with rules from the checkout's `.coderuler/` directory. `fetch-depth: 0` fetches the history for the comparison.
+
+On pull requests (PRs), the action compares against the PR base commit. If the event omits that commit, the action compares against `origin/<base branch>` and takes the branch name from `pull_request.base.ref` or `GITHUB_BASE_REF`. On pushes, it uses the event's nonzero `before` SHA. Without a base, the check fails. Set `base` to a fetched ref or SHA, or set `diff: false` to check the full project.
+
+To comment on trusted PRs, set `auto-comment: true` and add `pull-requests: write` under `permissions`. The CodeRuler step also accepts these optional inputs:
+
+```yaml
+with:
+  node-version: '26'
+  coderuler-version: 'latest'
+  path: src
+  rules: .coderuler                 # Or .coderuler/no-debug.rule.ts
+  tags: 'quality security'
+  exclude-tags: 'experimental slow'
+  diff: true
+  base: ''                          # Override with a fetched ref or SHA.
+  pr: ''                            # PR number or URL. With pr, use a branch name for base.
+  auto-comment: true
+  github-token: ${{ github.token }}
+  fail-on-violation: false
+  concurrency: 8
+  threshold: 0.4
+  format: text                      # text, json, or jsonl
+  output-all: true
+  debug: false
+  verbose: false
+  report: true                      # true, a path, or false
+  upload-report: true
+  artifact-name: coderuler-report
+```
+
+If you set `pr`, CodeRuler uses that PR's base branch unless you name another branch in `base`. It reads rules from that base branch unless you specify a `rules` path. See the [CLI reference](/docs/cli/) for flag details.
+
+If you set `pr` for a private repository, configure Git credentials so CodeRuler can fetch the PR. The `github-token` input authenticates GitHub API calls only.
+
+When you set `pr` or post comments on a PR, the action uses the job token unless you set `github-token`. On fork and Dependabot PRs, it runs checks without the token and skips comments. Rules and dependency scripts execute code. Pass live provider credentials through `env` only in trusted jobs.
+
+By default, the action writes `coderuler-report.json` in the workspace and uploads it as the `coderuler-report` artifact. Set `report` to a workspace-relative path to save the copy there, or to `false` to skip the copy. To skip only the upload, set `upload-report: false`.
+
+By default, violations fail the job with exit `1`. Set `fail-on-violation: false` to let the step succeed when violations exist. Command errors (exit `2`), comment failures, and upload failures still fail the job.
 
 ## Check only changed files
 
@@ -97,7 +133,7 @@ coderuler check . --pr 123 --auto-comment
 
 `--auto-comment` requires diff mode or `--pr`. It contacts GitHub for comments only when violations exist. The token needs pull-request read/write permission, and the repository or organization must allow the operation.
 
-For GitHub Actions comment jobs, request `pull-requests: write` and pass an appropriate token as `GITHUB_TOKEN`. Fork PR workflows often receive read-only tokens and no secrets. Keep rule checks independent so they still run without comment permission.
+If you run the CLI directly in GitHub Actions, request `pull-requests: write` and pass the token as `GITHUB_TOKEN`.
 
 With `--diff --auto-comment` and no explicit `--pr`, CodeRuler first uses `GITHUB_REF` and `GITHUB_REPOSITORY` to identify the PR. Next, it tries `GITHUB_EVENT_PATH`. Finally, it uses the current Git branch and origin. The branch fallback requires exactly one open PR. A detached checkout needs PR context from the environment or an explicit PR selection.
 
