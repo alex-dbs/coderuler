@@ -585,11 +585,11 @@ function parseJsonOutput<T>(stdout: string): T {
 }
 
 const PACKAGE_METADATA_PATTERN = /^(readme|license|licence|changelog)(\.[a-z0-9]+)*$/i;
+const SKILL_FILES = ['SKILL.md', 'reference.md', 'ai-vs-deterministic.md'] as const;
 
 function isPackagedEntry(path: string): boolean {
   if (path.startsWith('dist/')) return true;
-  if (path === 'skills/coderuler-new-rule/SKILL.md') return true;
-  if (path === 'skills/coderuler-new-rule/reference.md') return true;
+  if (SKILL_FILES.some((file) => path === `skills/coderuler-new-rule/${file}`)) return true;
   if (path === 'package.json') return true;
   return !path.includes('/') && PACKAGE_METADATA_PATTERN.test(path);
 }
@@ -907,8 +907,10 @@ test('the packed tarball ships the built package and bundled authoring skill', (
   assert.ok(packedPaths.includes('dist/index.js'), `dist/index.js missing from tarball: ${packedPaths.join(', ')}`);
   assert.ok(packedPaths.includes('dist/index.d.ts'), `dist/index.d.ts missing from tarball: ${packedPaths.join(', ')}`);
   assert.ok(packedPaths.includes('dist/cli.js'), `dist/cli.js missing from tarball: ${packedPaths.join(', ')}`);
-  assert.ok(packedPaths.includes('skills/coderuler-new-rule/SKILL.md'), 'SKILL.md missing from tarball');
-  assert.ok(packedPaths.includes('skills/coderuler-new-rule/reference.md'), 'skill reference missing from tarball');
+  for (const file of SKILL_FILES) {
+    const path = `skills/coderuler-new-rule/${file}`;
+    assert.ok(packedPaths.includes(path), `${file} missing from tarball`);
+  }
   for (const path of packedPaths) {
     assert.ok(isPackagedEntry(path), `unexpected tarball entry: ${path}`);
     assert.ok(!/(^|\/)(old|src|tests|benchmarks|scripts|docs|node_modules|coverage|\.coderuler)(\/|$)/.test(path), `archived or source path packed: ${path}`);
@@ -966,14 +968,15 @@ test('the installed package carries executable dist declarations, a runnable bin
   assert.notEqual(statSync(bin).mode & 0o111, 0, 'installed bin is not executable');
 });
 
-test('the installed authoring skill preserves its companion reference and relative link', async () => {
+test('the installed authoring skill preserves its companion files and relative links', async () => {
   const bundled = join(consumer.app, 'node_modules', PACKAGE_NAME, 'skills', 'coderuler-new-rule');
   const source = join(REPO_ROOT, 'skills', 'coderuler-new-rule');
+  for (const file of SKILL_FILES) {
+    assert.equal(await readFile(join(bundled, file), 'utf8'), await readFile(join(source, file), 'utf8'));
+  }
   const skill = await readFile(join(bundled, 'SKILL.md'), 'utf8');
-  const reference = await readFile(join(bundled, 'reference.md'), 'utf8');
-  assert.equal(skill, await readFile(join(source, 'SKILL.md'), 'utf8'));
-  assert.equal(reference, await readFile(join(source, 'reference.md'), 'utf8'));
   assert.match(skill, /\]\((?:\.\/)?reference\.md\)/);
+  assert.match(skill, /\]\((?:\.\/)?ai-vs-deterministic\.md\)/);
 });
 
 test('consumer environments override ambient Claude configuration with the isolated home', () => {
@@ -1000,7 +1003,7 @@ test('the released CLI installs and refreshes its bundled skill outside the repo
     cwd: project, home, extra,
   });
   assert.equal(install.status, 0, `${install.stdout}\n${install.stderr}`);
-  for (const file of ['SKILL.md', 'reference.md']) {
+  for (const file of SKILL_FILES) {
     assert.equal(await readFile(join(installed, file), 'utf8'), await readFile(join(bundled, file), 'utf8'));
   }
   const lock = await readFile(join(project, 'skills-lock.json'), 'utf8');
@@ -1010,12 +1013,16 @@ test('the released CLI installs and refreshes its bundled skill outside the repo
   const unrelated = join(project, '.claude', 'skills', 'unrelated', 'SKILL.md');
   await mkdir(dirname(unrelated), { recursive: true });
   await writeFile(unrelated, '---\nname: unrelated\ndescription: unrelated skill\n---\nLeave this alone.\n');
-  await writeFile(join(installed, 'reference.md'), 'stale reference\n');
+  for (const file of SKILL_FILES) {
+    if (file !== 'SKILL.md') await writeFile(join(installed, file), `stale ${file}\n`);
+  }
   const update = runCli(consumer.app, ['skill', 'update', '--project', '--agent', 'claude-code', '--copy'], {
     cwd: project, home, extra,
   });
   assert.equal(update.status, 0, `${update.stdout}\n${update.stderr}`);
-  assert.equal(await readFile(join(installed, 'reference.md'), 'utf8'), await readFile(join(bundled, 'reference.md'), 'utf8'));
+  for (const file of SKILL_FILES) {
+    assert.equal(await readFile(join(installed, file), 'utf8'), await readFile(join(bundled, file), 'utf8'));
+  }
   assert.equal(await readFile(unrelated, 'utf8'), '---\nname: unrelated\ndescription: unrelated skill\n---\nLeave this alone.\n');
   assert.ok(!existsSync(join(home, '.claude', 'skills', 'coderuler-new-rule')), 'project commands must not install globally');
 });
@@ -1030,11 +1037,15 @@ test('the released CLI installs and refreshes the bundled skill globally from an
   const install = runCli(consumer.app, ['skill', 'install', ...args, '--yes'], { cwd: project, home, extra });
   assert.equal(install.status, 0, `${install.stdout}\n${install.stderr}`);
   const installed = join(home, '.agents', 'skills', 'coderuler-new-rule');
-  await writeFile(join(installed, 'reference.md'), 'stale global reference\n');
+  for (const file of SKILL_FILES) {
+    if (file !== 'SKILL.md') await writeFile(join(installed, file), `stale global ${file}\n`);
+  }
   const update = runCli(consumer.app, ['skill', 'update', ...args], { cwd: project, home, extra });
   assert.equal(update.status, 0, `${update.stdout}\n${update.stderr}`);
   const bundled = join(consumer.app, 'node_modules', PACKAGE_NAME, 'skills', 'coderuler-new-rule');
-  assert.equal(await readFile(join(installed, 'reference.md'), 'utf8'), await readFile(join(bundled, 'reference.md'), 'utf8'));
+  for (const file of SKILL_FILES) {
+    assert.equal(await readFile(join(installed, file), 'utf8'), await readFile(join(bundled, file), 'utf8'));
+  }
   assert.ok(!existsSync(join(project, '.agents', 'skills', 'coderuler-new-rule')), 'global commands must not install in the project');
 });
 
