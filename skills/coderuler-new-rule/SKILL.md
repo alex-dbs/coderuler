@@ -21,6 +21,8 @@ Each rule must check exactly one thing. Split independent checks into separate r
 
 Use deterministic code for structural, numeric, equality, and pattern policies. Use AI when the decision genuinely requires semantic judgment; keep selection and applicability deterministic.
 
+For more guidance, read [AI versus deterministic checks](ai-vs-deterministic.md).
+
 ## 2. Write the dataset, then the rule
 
 Create `.coderuler/<name>.rule.ts` and default-export a class extending `Rule`. The filename supplies the rule name. Supported module suffixes are `.rule.ts`, `.rule.mts`, `.rule.js`, and `.rule.mjs`; helper modules use ordinary filenames.
