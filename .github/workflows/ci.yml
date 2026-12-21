@@ -66,3 +66,36 @@ jobs:
         working-directory: dashboard
       - run: npm run build
         working-directory: dashboard
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+          path: coderuler-action
+          persist-credentials: false
+      - run: |
+          mkdir -p docs/notes
+          cp coderuler-action/tests/fixtures/features/docs/notes/two.txt docs/notes/
+      - id: policy
+        uses: ./coderuler-action
+        continue-on-error: true
+        with:
+          diff: false
+          auto-comment: false
+          upload-report: true
+          path: docs/notes/two.txt
+          rules: coderuler-action/tests/fixtures/features/.coderuler/file-notes.rule.ts
+      - run: test "${{ steps.policy.outcome }}" = failure
+      - uses: actions/download-artifact@v8
+        with:
+          name: coderuler-report
+          path: downloaded
+      - run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const { rules } = require('./downloaded/coderuler-report.json')
+          const notes = rules.find(rule => rule.name === 'file-notes')
+          assert.deepEqual(notes.verifications.map(v => v.status), ['violation'])
+          NODE

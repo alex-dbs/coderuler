@@ -1,0 +1,133 @@
+name: CodeRuler
+description: Run CodeRuler checks and upload the JSON report
+
+inputs:
+  node-version:
+    description: Node.js version to use. Reuses an installed Node.js and npm when the version matches; otherwise installs it with actions/setup-node.
+    required: false
+    default: '26'
+  coderuler-version:
+    description: CodeRuler version or dist-tag to install from npm.
+    required: false
+    default: 'latest'
+  path:
+    description: Target file or folder to check, not the directory of rules.
+    required: false
+    default: '.'
+  rules:
+    description: Rule name, file, directory, or Git URL with an optional revision. Omit to discover rules automatically.
+    required: false
+    default: ''
+  tags:
+    description: Run rules that match any of these whitespace-separated tags.
+    required: false
+    default: ''
+  exclude-tags:
+    description: Skip rules that match any of these whitespace-separated tags, even if tags includes them.
+    required: false
+    default: ''
+  diff:
+    description: Check only changes by default. Set to false to check the full target.
+    required: false
+    default: 'true'
+  base:
+    description: Git ref or commit SHA for a local diff. Defaults to the pull request base, or the push before commit. With pr, use a branch name.
+    required: false
+    default: ''
+  pr:
+    description: Pull request number or URL to check in a temporary checkout.
+    required: false
+    default: ''
+  auto-comment:
+    description: Post violations on the pull request. Requires write access to pull requests.
+    required: false
+    default: 'false'
+  github-token:
+    description: Token to use instead of the job token for GitHub API calls.
+    required: false
+    default: ''
+  fail-on-violation:
+    description: Fail the step on violations. Command errors always fail the step.
+    required: false
+    default: 'true'
+  concurrency:
+    description: Maximum number of tasks to run in parallel. Defaults to 8.
+    required: false
+    default: '8'
+  threshold:
+    description: Override the decision threshold from the rule or environment.
+    required: false
+    default: '0.4'
+  format:
+    description: 'Console output format: text, json, or jsonl.'
+    required: false
+    default: 'text'
+  output-all:
+    description: Include passing and skipped rules and all verifications in the output.
+    required: false
+    default: 'true'
+  debug:
+    description: Show framework metadata and run one task at a time.
+    required: false
+    default: 'false'
+  verbose:
+    description: Show a redacted walkthrough of the check.
+    required: false
+    default: 'false'
+  report:
+    description: Save a local copy of the JSON statistics report. True saves coderuler-report.json in the workspace. False disables the copy. A path saves it there, relative to the workspace. Upload is controlled separately by upload-report.
+    required: false
+    default: 'true'
+  upload-report:
+    description: Upload the JSON statistics report as a workflow artifact.
+    required: false
+    default: 'true'
+  artifact-name:
+    description: Name of the report artifact. Use a different name for each check in the same workflow run.
+    required: false
+    default: 'coderuler-report'
+
+runs:
+  using: composite
+  steps:
+    - name: Detect Node.js
+      id: node
+      shell: bash
+      env:
+        REQUESTED_NODE_VERSION: ${{ inputs.node-version }}
+      run: |
+        requested=${REQUESTED_NODE_VERSION#[vV]}
+        requested=${requested%.[xX]}
+        # Match whole version parts only. 26 matches 26.1.0, but not 260.0.0.
+        if command -v npm >/dev/null && installed=$(node --version 2>/dev/null) && [[ "$installed." == "v$requested."* ]]; then
+          echo 'available=true' >> "$GITHUB_OUTPUT"
+        fi
+    - uses: actions/setup-node@v6
+      if: ${{ steps.node.outputs.available != 'true' }}
+      with:
+        node-version: ${{ inputs.node-version }}
+        package-manager-cache: ${{ hashFiles('package-lock.json', 'npm-shrinkwrap.json') != '' }}
+    - name: Install CodeRuler
+      id: install
+      shell: bash
+      env:
+        CODERULER_VERSION: ${{ inputs.coderuler-version }}
+      run: |
+        dir=$(mktemp -d "$RUNNER_TEMP/coderuler.XXXXXX")
+        cd "$dir"
+        npm install --prefix "$dir" --no-save --no-audit --no-fund --engine-strict "@alex-dbs/coderuler@$CODERULER_VERSION"
+        echo "cli=$dir/node_modules/@alex-dbs/coderuler/dist/cli.js" >> "$GITHUB_OUTPUT"
+    - name: Run CodeRuler
+      id: check
+      shell: bash
+      env:
+        CODERULER_INPUTS: ${{ toJSON(inputs) }}
+        CODERULER_CLI: ${{ steps.install.outputs.cli }}
+        GITHUB_TOKEN: ${{ (inputs.pr != '' || fromJSON(inputs.auto-comment)) && (inputs.github-token || github.token) || '' }}
+      run: node "$GITHUB_ACTION_PATH/.github/check.mjs" "$CODERULER_CLI"
+    - uses: actions/upload-artifact@v7
+      if: ${{ !cancelled() && fromJSON(inputs.upload-report) && steps.check.outputs.report != '' }}
+      with:
+        path: ${{ steps.check.outputs.report }}
+        name: ${{ inputs.artifact-name }}
+        if-no-files-found: error
